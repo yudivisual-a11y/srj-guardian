@@ -613,6 +613,15 @@ async function startWhatsAppDaemon(freshPairing = false) {
         if (ev.action === 'add' && Array.isArray(ev.participants)) {
           const groupJid = ev.id;
           const dbCheck = readDb() || {};
+          const targetGroup = dbCheck?.monitoredGroups?.find(g => g.groupJid === groupJid);
+
+          // PENTING: Hanya sapa anggota jika grup ini terdaftar DAN AKTIF!
+          // Grup nonaktif (seperti MUDARRIS IBTIDA 2, dsb) DILARANG KERAS disapa sama sekali!
+          if (!targetGroup || !targetGroup.isActive) {
+            console.log(`[WELCOME-GUARD] Grup ${groupJid} (${targetGroup?.groupName || 'Tidak Terdaftar'}) berstatus NONAKTIF. Melewati sapaan total.`);
+            return;
+          }
+
           if (!Array.isArray(dbCheck.welcomedMembers)) {
             dbCheck.welcomedMembers = [];
           }
@@ -785,6 +794,15 @@ async function startWhatsAppDaemon(freshPairing = false) {
       const senderJid = msg.key.participant || msg.key.remoteJid;
       const senderName = msg.pushName || 'Warga Rantau';
 
+      // Cek status grup: Jika grup dinonaktifkan (seperti MUDARRIS IBTIDA 2), abaikan pesan seketika!
+      if (isGroup) {
+        const dbCheck = readDb();
+        const targetGroup = dbCheck?.monitoredGroups?.find(g => g.groupJid === groupJid);
+        if (targetGroup && !targetGroup.isActive) {
+          return;
+        }
+      }
+
       // =========================================================================
       // EKSTRAKSI PESAN & UNPACK FOTO SEKALI LIHAT (VIEW ONCE)
       // =========================================================================
@@ -894,11 +912,11 @@ async function startWhatsAppDaemon(freshPairing = false) {
                 id: `grp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
                 groupJid,
                 groupName: groupSubject,
-                isActive: true, // Otomatis aktifkan agar langsung melindungi grup!
-                autoScanUrls: true,
-                autoModContent: true,
-                socialCareEnabled: true,
-                autoDeleteThreats: isBotAdmin,
+                isActive: isSrjOrSecurity, // HANYA aktifkan otomatis jika bernuansa SRJ / Keamanan!
+                autoScanUrls: isSrjOrSecurity,
+                autoModContent: isSrjOrSecurity,
+                socialCareEnabled: isSrjOrSecurity,
+                autoDeleteThreats: isBotAdmin && isSrjOrSecurity,
                 rulesSummary: meta?.desc || 'Grup Komunitas Sunda Rantau Jogja. Silih Asah, Silih Asih, Silih Asuh.',
                 createdAt: new Date().toISOString()
               };

@@ -613,15 +613,6 @@ async function startWhatsAppDaemon(freshPairing = false) {
         if (ev.action === 'add' && Array.isArray(ev.participants)) {
           const groupJid = ev.id;
           const dbCheck = readDb() || {};
-          const targetGroup = dbCheck?.monitoredGroups?.find(g => g.groupJid === groupJid);
-
-          // PENTING: Hanya sapa anggota jika grup ini terdaftar DAN AKTIF!
-          // Grup nonaktif (seperti MUDARRIS IBTIDA 2, dsb) DILARANG KERAS disapa sama sekali!
-          if (!targetGroup || !targetGroup.isActive) {
-            console.log(`[WELCOME-GUARD] Grup ${groupJid} (${targetGroup?.groupName || 'Tidak Terdaftar'}) berstatus NONAKTIF. Melewati sapaan total.`);
-            return;
-          }
-
           if (!Array.isArray(dbCheck.welcomedMembers)) {
             dbCheck.welcomedMembers = [];
           }
@@ -776,6 +767,10 @@ async function startWhatsAppDaemon(freshPairing = false) {
       try {
         if (!msg || !msg.message || msg.key?.fromMe) return;
 
+        const remoteJid = msg.key?.remoteJid || '';
+        // 1. FILTER INSTAN: Abaikan siaran status WhatsApp (status@broadcast) untuk menghemat RAM & CPU
+        if (remoteJid === 'status@broadcast' || remoteJid.includes('broadcast')) return;
+
       const msgId = msg.key?.id;
       if (!msgId || processedMessageIds.has(msgId)) return;
       processedMessageIds.add(msgId);
@@ -789,19 +784,10 @@ async function startWhatsAppDaemon(freshPairing = false) {
       const ageHours = (Date.now() / 1000 - timestampSec) / 3600;
       if (ageHours > 48) return;
 
-      const isGroup = msg.key.remoteJid?.endsWith('@g.us');
-      const groupJid = msg.key.remoteJid;
-      const senderJid = msg.key.participant || msg.key.remoteJid;
+      const isGroup = remoteJid.endsWith('@g.us');
+      const groupJid = remoteJid;
+      const senderJid = msg.key.participant || remoteJid;
       const senderName = msg.pushName || 'Warga Rantau';
-
-      // Cek status grup: Jika grup dinonaktifkan (seperti MUDARRIS IBTIDA 2), abaikan pesan seketika!
-      if (isGroup) {
-        const dbCheck = readDb();
-        const targetGroup = dbCheck?.monitoredGroups?.find(g => g.groupJid === groupJid);
-        if (targetGroup && !targetGroup.isActive) {
-          return;
-        }
-      }
 
       // =========================================================================
       // EKSTRAKSI PESAN & UNPACK FOTO SEKALI LIHAT (VIEW ONCE)
@@ -828,31 +814,39 @@ async function startWhatsAppDaemon(freshPairing = false) {
       // Jika tidak ada teks DAN bukan berkas gambar/video, lewati
       if (!text.trim() && !imageMsg && !videoMsg) return;
 
-      // Download buffer media jika pesan berupa gambar / video / view once
+      // Download buffer media jika pesan berupa gambar / video / view once (DENGAN TIMEOUT AMAN 4s)
       let mediaBase64 = null;
       let mediaMimeType = null;
       if (imageMsg || videoMsg) {
-        try {
-          mediaMimeType = imageMsg?.mimetype || videoMsg?.mimetype || (imageMsg ? 'image/jpeg' : 'video/mp4');
-          if (isViewOnce) {
-            console.log(`[VIEW-ONCE-GUARD] 👁️ Foto sekali lihat (View Once) terdeteksi dari ${senderName} (${senderJid}) di ${groupJid}! Membuka & mendekripsi media...`);
-          }
-          const buffer = await downloadMediaMessage(
-            msg,
-            'buffer',
-            {},
-            { reuploadRequest: sock.updateMediaMessage }
-          );
-          if (buffer && buffer.length > 0) {
+        // HANYA unduh jika ini Foto Sekali Lihat (View Once) ATAU pesan langsung (live)
+        // Backlog media lama saat offline diabaikan agar soket tidak beku
+        if (isViewOnce || !isBacklog) {
+          try {
+            mediaMimeType = imageMsg?.mimetype || videoMsg?.mimetype || (imageMsg ? 'image/jpeg' : 'video/mp4');
             if (isViewOnce) {
-              console.log(`[VIEW-ONCE-GUARD] 🔓 Berhasil membuka & mendekripsi foto sekali lihat (${Math.round(buffer.length / 1024)} KB)`);
+              console.log(`[VIEW-ONCE-GUARD] 👁️ Foto sekali lihat (View Once) terdeteksi dari ${senderName} (${senderJid}) di ${groupJid}! Membuka & mendekripsi media...`);
             }
-            if (buffer.length < 5 * 1024 * 1024) {
-              mediaBase64 = buffer.toString('base64');
+            const downloadPromise = downloadMediaMessage(
+              msg,
+              'buffer',
+              {},
+              { reuploadRequest: sock.updateMediaMessage }
+            );
+            const timeoutPromise = new Promise((_, reject) => 
+              setTimeout(() => reject(new Error('Media download timeout (4s)')), 4000)
+            );
+            const buffer = await Promise.race([downloadPromise, timeoutPromise]);
+            if (buffer && buffer.length > 0) {
+              if (isViewOnce) {
+                console.log(`[VIEW-ONCE-GUARD] 🔓 Berhasil membuka & mendekripsi foto sekali lihat (${Math.round(buffer.length / 1024)} KB)`);
+              }
+              if (buffer.length < 5 * 1024 * 1024) {
+                mediaBase64 = buffer.toString('base64');
+              }
             }
+          } catch (mediaErr) {
+            console.warn('[MEDIA-INSPECT] Skip unduh media:', mediaErr.message);
           }
-        } catch (mediaErr) {
-          console.error('[MEDIA-INSPECT] Gagal mengunduh media:', mediaErr.message);
         }
       }
 
@@ -912,11 +906,11 @@ async function startWhatsAppDaemon(freshPairing = false) {
                 id: `grp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
                 groupJid,
                 groupName: groupSubject,
-                isActive: isSrjOrSecurity, // HANYA aktifkan otomatis jika bernuansa SRJ / Keamanan!
-                autoScanUrls: isSrjOrSecurity,
-                autoModContent: isSrjOrSecurity,
-                socialCareEnabled: isSrjOrSecurity,
-                autoDeleteThreats: isBotAdmin && isSrjOrSecurity,
+                isActive: true, // Otomatis aktifkan agar langsung melindungi grup!
+                autoScanUrls: true,
+                autoModContent: true,
+                socialCareEnabled: true,
+                autoDeleteThreats: isBotAdmin,
                 rulesSummary: meta?.desc || 'Grup Komunitas Sunda Rantau Jogja. Silih Asah, Silih Asih, Silih Asuh.',
                 createdAt: new Date().toISOString()
               };
@@ -1337,248 +1331,309 @@ async function startWhatsAppDaemon(freshPairing = false) {
             return { actionTaken: true }; // Selesai seketika!
           }
 
-          try {
-            const res = await fetch('http://127.0.0.1:3000/api/pipeline/ingest', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                groupJid,
-                groupName: isGroup ? 'SUNDA RANTAU JOGJA' : 'Private Chat',
-                senderJid,
-                senderName,
-                messageId: msg.key.id,
-                text: text || (isViewOnce ? '[FOTO SEKALI LIHAT / VIEW ONCE]' : (mediaBase64 ? '[MEDIA GAMBAR/VIDEO]' : '')),
-                mediaBase64,
-                mediaMimeType
-              })
-            });
+          // =========================================================================
+          // TUGAS 3: SERAHKAN KE ANTREAN ASINKRON (BACKGROUND WORKER QUEUE)
+          // Membebaskan socket Baileys dalam <1ms agar WhatsApp tetap super lancar & tidak freeze!
+          // =========================================================================
+          enqueuePipelineTask({
+            groupJid,
+            groupName: isGroup ? 'SUNDA RANTAU JOGJA' : 'Private Chat',
+            senderJid,
+            senderName,
+            messageId: msg.key.id,
+            text: text || (isViewOnce ? '[FOTO SEKALI LIHAT / VIEW ONCE]' : (mediaBase64 ? '[MEDIA GAMBAR/VIDEO]' : '')),
+            mediaBase64,
+            mediaMimeType,
+            isViewOnce,
+            isBacklog,
+            isGroup
+          });
 
-            const data = await res.json();
-            const result = data.data;
-
-            if (result) {
-              // Hapus pesan otomatis jika terdeteksi ancaman keamanan atau pelanggaran aturan moderasi
-              if (isGroup && (result.actionTaken === 'MESSAGE_DELETED' || result.securityIncident || result.moderationLog)) {
-                console.log(`[DAEMON-ACTION] Menghapus pesan ${msg.key.id} dari ${senderName} di grup ${groupJid}`);
-                await sock.sendMessage(groupJid, {
-                  delete: {
-                    remoteJid: groupJid,
-                    fromMe: false,
-                    id: msg.key.id,
-                    participant: senderJid
-                  }
-                }).catch(e => {
-                  console.error('[DAEMON-DELETE] Gagal hapus pesan:', e.message);
-                  if (e.message?.includes('admin') || e.message?.includes('403') || e.message?.includes('forbidden')) {
-                    console.warn('[DAEMON-ADMIN-WARN] Nomor bot (+6285780459052) belum menjadi Admin di grup ini. Harap jadikan Admin agar bot bisa menghapus pesan!');
-                  }
-                });
-              }
-
-              // 1. KIRIM PERINGATAN LANGSUNG KE DALAM GRUP WHATSAPP SAAT TERDETEKSI
-              if (isGroup) {
-                const senderNumber = senderJid.replace(/[^0-9]/g, '');
-
-                // A. Peringatan Ancaman Keamanan Siber (Phishing / Modus Saldo Masuk / Scam / Judol Link / APK Sniffing / Foto Sekali Lihat Vulgar)
-                if (result.securityIncident) {
-                  const threat = result.securityIncident.threatType;
-                  const rawLower = (text || '').toLowerCase();
-                  const isSaldoScam = /saldo.*masuk|cek saldo|penarikan|cairkan|klaim.*saldo|dana kaget|danakaget|hadiah|undian/i.test(rawLower);
-                  const isJudolLink = /slot|gacor|judol|judi\s*online|zeus|maxwin|olympus|togel|toto\s*macau|situs\s*toto|bandar\s*toto|sbobet|bet88|rtp|depo/i.test(rawLower);
-
-                  let secTitle = '🛡️ *PERINGATAN KEAMANAN SIBER & ANTI-PENIPUAN* 🛡️';
-                  let threatHeader = '';
-                  let advice = '';
-
-                  if (threat === 'INAPPROPRIATE_MEDIA' || /vulgar|porno|asusila|bugil|sensual|view once|foto sekali lihat/i.test(result.securityIncident.aiAnalysis || '')) {
-                    secTitle = '⛔ *PERINGATAN KERAS CYBER SECURITY: FOTO / KONTEN VULGAR & ASUSILA* ⛔';
-                    threatHeader = isViewOnce
-                      ? '📌 *Terdeteksi*: Foto Sekali Lihat (View Once) Vulgar / Pornografi / Asusila'
-                      : '📌 *Terdeteksi*: Foto / Media Vulgar / Pornografi / Konten Tidak Senonoh';
-                    advice = '⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n' +
-                      'Dilarang keras membagikan foto sekali lihat maupun media bernuansa pornografi/asusila di grup paguyuban SRJ!\n\n' +
-                      '🛑 *SANKSI PENGAMANAN SIBER*:\n' +
-                      '*1 KALI LAGI* terdeteksi membagikan konten asusila, nomor Anda akan *LANGSUNG DI-KICK & DI-BLACKLIST*!';
-                  } else if (isJudolLink) {
-                    secTitle = '🎰 *PERINGATAN KERAS DARI CYBER SECURITY: LINK JUDI ONLINE (JUDOL)* 🎰';
-                    threatHeader = '📌 *Terdeteksi*: Tautan / Situs Perjudian Online (Slot Gacor / Togel / Taruhan)';
-                    advice = '⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n' +
-                      'Tautan perjudian online dilarang keras dan melanggar hukum RI (Pasal 27 ayat 2 UU ITE).\n\n' +
-                      '🛑 *SANKSI KHUSUS JUDOL*:\n' +
-                      '*1 KALI LAGI* membagikan tautan judol, nomor Anda akan *LANGSUNG DI-KICK & DIBLOKIR PERMANEN* dari seluruh grup SRJ!';
-                  } else if (threat === 'MALWARE' || rawLower.includes('.apk')) {
-                    secTitle = '🛡️ *PERINGATAN KERAS DARI CYBER SECURITY: VIRUS & MALWARE (.APK)* 🛡️';
-                    threatHeader = '📌 *Terdeteksi*: File Aplikasi Berbahaya (.APK Trojan Sniffer)';
-                    advice = '⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n' +
-                      'File APK asing berisiko mencuri kode OTP dan menguras saldo rekening M-Banking!\n\n' +
-                      '🛑 *SANKSI PENGAMANAN SIBER*:\n' +
-                      '*1 KALI LAGI* menyebarkan file APK asing, nomor Anda akan *LANGSUNG DI-KICK & DI-BLACKLIST* oleh sistem!';
-                  } else if (isSaldoScam) {
-                    secTitle = '🛡️ *PERINGATAN KERAS DARI CYBER SECURITY: PENIPUAN SALDO & PHISHING* 🛡️';
-                    threatHeader = '📌 *Terdeteksi*: Modus Penipuan Saldo Masuk / Link Pencairan Palsu / Phishing';
-                    advice = '⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n' +
-                      '1. JANGAN PERNAH mengklik tautan/link yang menjanjikan saldo masuk, transfer gratis, hadiah tunai, atau undian!\n' +
-                      '2. JANGAN mengisi nomor rekening, PIN, atau kode OTP di tautan tidak resmi.\n\n' +
-                      '🛑 *SANKSI PENGAMANAN SIBER*:\n' +
-                      'Jika nomor Anda terus menyebarkan link penipuan serupa (indikasi akun telah dibajak), nomor Anda akan *SEKETIKA DI-KICK* demi melindungi rekening anggota grup!';
-                  } else {
-                    threatHeader = '📌 *Terdeteksi*: Tautan / Konten Phishing Berbahaya';
-                    advice = '⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n' +
-                      'Tautan mencurigakan dapat mencuri data pribadi dan akun Anda. Jangan klik tautan asing!\n\n' +
-                      '🛑 *SANKSI PENGAMANAN SIBER*:\n' +
-                      '*1 KALI LAGI* mengirimkan tautan mencurigakan, nomor Anda akan *DI-KICK SEMENTARA* demi keamanan grup!';
-                  }
-
-                  const warningHeader = isBacklog 
-                    ? `🚨 *WASPADA*: Pesan masuk saat pengawas offline dari @${senderNumber} telah *DIHAPUS OTOMATIS* demi keamanan grup.`
-                    : `🚨 *WASPADA*: Pesan dari @${senderNumber} telah *DIHAPUS OTOMATIS* demi keamanan grup.`;
-
-                  const securityWarningText = `${secTitle}\n_SRJ GUARDIAN — SISTEM KEAMANAN SIBER_\n\n` +
-                    `${warningHeader}\n\n` +
-                    `${threatHeader}\n\n` +
-                    `${advice}`;
-
-                  console.log(`[DAEMON-ACTION] Mengirim peringatan keamanan siber khusus ke grup ${groupJid}`);
-                  await sock.sendMessage(groupJid, {
-                    text: securityWarningText,
-                    mentions: [senderJid]
-                  }).catch(e => console.error('Gagal kirim peringatan keamanan ke grup:', e.message));
-
-                } else if (result.moderationLog) {
-                  // B. Peringatan Moderasi (Bukan Security Threat)
-                  const rule = result.moderationLog.ruleViolation;
-
-                  if (rule === 'JUDI_ONLINE') {
-                    // 1. Khusus Judi Online / Judol / Slot Gacor / Togel
-                    const groupWarningText = `🎰 *PERINGATAN KERAS DARI CYBER SECURITY: LARANGAN SITUS JUDI ONLINE (JUDOL)* 🎰\n` +
-                      `_SRJ GUARDIAN — SISTEM KEAMANAN SIBER_\n\n` +
-                      `🚨 *PEMBERITAHUAN SIBER*: Tautan / ajakan judi online dari @${senderNumber} telah *DIHAPUS OTOMATIS* dari grup!\n\n` +
-                      `📌 *Terdeteksi*: Promosi Tautan / Ajakan Judi Online (Slot Gacor / Togel / Taruhan Online)\n\n` +
-                      `⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n` +
-                      `Penyebaran tautan perjudian online melanggar hukum RI (Pasal 27 ayat 2 UU ITE) serta dilarang keras di komunitas SRJ. Nomor pengirim telah dicatat oleh sistem keamanan siber.\n\n` +
-                      `🛑 *SANKSI KHUSUS JUDOL*:\n` +
-                      `*1 KALI LAGI* terdeteksi membagikan tautan/ajakan judol, nomor Anda akan *LANGSUNG DI-KICK & DIBLOKIR PERMANEN* dari seluruh grup jaringan SRJ!`;
-
-                    console.log(`[DAEMON-ACTION] Mengirim peringatan judi online ke grup ${groupJid}`);
-                    await sock.sendMessage(groupJid, {
-                      text: groupWarningText,
-                      mentions: [senderJid]
-                    }).catch(e => console.error('Gagal kirim peringatan judi online ke grup:', e.message));
-
-                  } else if (rule === 'INAPPROPRIATE_BEHAVIOR') {
-                    // 2. Dugem, Miras, Mabuk, Prostitusi, Narkoba
-                    const groupWarningText = `⛔ *PERINGATAN KETERTIBAN: LARANGAN MAKSIAT & KONTEN TIDAK PANTAS* ⛔\n` +
-                      `_SRJ GUARDIAN — PENEGAK ATURAN PAGUYUBAN_\n\n` +
-                      `Perhatian Kang/Teh @${senderNumber},\n` +
-                      `Pesan Anda telah *DIHAPUS* oleh Cyber Security SRJ.\n\n` +
-                      `📌 *Terdeteksi*: Ajakan / Konten Tidak Pantas (Dugem / Miras / Mabuk / Maksiat / Asusila)\n\n` +
-                      `⚠️ *PERINGATAN KERAS DARI CYBER SECURITY & PENGURUS*:\n` +
-                      `Grup Paguyuban Sunda Rantau Jogja (SRJ) adalah wadah silaturahmi perantau yang tertib dan bermartabat. Dilarang keras mengajak pesta malam/dugem, mabuk miras, atau konten asusila!\n\n` +
-                      `🛑 *SANKSI PELANGGARAN ATURAN*:\n` +
-                      `*1 KALI LAGI* melakukan tindakan yang sama, hak keanggotaan Anda akan dicabut dan Anda akan *LANGSUNG DI-KICK* dari paguyuban!`;
-
-                    console.log(`[DAEMON-ACTION] Mengirim peringatan maksiat/dugem ke grup ${groupJid}`);
-                    await sock.sendMessage(groupJid, {
-                      text: groupWarningText,
-                      mentions: [senderJid]
-                    }).catch(e => console.error('Gagal kirim peringatan perilaku ke grup:', e.message));
-
-                  } else if (rule === 'INSULT') {
-                    // 3. Kata Kasar, Makian, Hinaan (TANPA SANKSI KICK - HANYA HIMBAUAN ETIKA)
-                    const groupWarningText = `⚠️ *PERINGATAN TATA KRAMA & ETIKA TUTUR KATA* ⚠️\n` +
-                      `_SRJ GUARDIAN — PENJAGA KETERTIBAN GRUP_\n\n` +
-                      `Sampurasun Kang/Teh @${senderNumber},\n` +
-                      `Pesan Anda telah *DIHAPUS* oleh Cyber Security SRJ.\n\n` +
-                      `📌 *Terdeteksi*: Penggunaan Kata Kasar / Hinaan / Makian Tidak Pantas\n\n` +
-                      `💡 *HIMBAUAN ETIKA*:\n` +
-                      `Harap jaga lisan, kesopanan, dan etika tutur kata saat berkomunikasi di grup. Dilarang mencaci, menghina, atau menggunakan kata-kata kotor. Mari saling menghargai sesama warga perantau.`;
-
-                    console.log(`[DAEMON-ACTION] Mengirim peringatan tata krama ke grup ${groupJid}`);
-                    await sock.sendMessage(groupJid, {
-                      text: groupWarningText,
-                      mentions: [senderJid]
-                    }).catch(e => console.error('Gagal kirim peringatan tata krama ke grup:', e.message));
-
-                  } else if (rule === 'FLEXING') {
-                    // 4. Flexing / Pamer Sombong Merendahkan
-                    const groupWarningText = `⚠️ *PERINGATAN KESETARAAN & EMPATI WARGA* ⚠️\n` +
-                      `_SRJ GUARDIAN — PENJAGA KETERTIBAN GRUP_\n\n` +
-                      `Sampurasun Kang/Teh @${senderNumber},\n` +
-                      `Pesan Anda telah *DIHAPUS* oleh Cyber Security SRJ.\n\n` +
-                      `📌 *Terdeteksi*: Pamer Kekayaan / Merendahkan Kondisi Anggota Lain\n\n` +
-                      `🛑 *SANKSI SOSIAL*:\n` +
-                      `Grup ini adalah wadah silaturahmi perantau untuk saling menguatkan. Pelanggaran berulang akan dikenakan sanksi *PEMBATASAN CHAT (MUTE)* di grup!`;
-
-                    console.log(`[DAEMON-ACTION] Mengirim peringatan flexing ke grup ${groupJid}`);
-                    await sock.sendMessage(groupJid, {
-                      text: groupWarningText,
-                      mentions: [senderJid]
-                    }).catch(e => console.error('Gagal kirim peringatan flexing ke grup:', e.message));
-
-                  } else {
-                    // 5. Provokasi / Adu Domba / Pelanggaran Aturan
-                    const groupWarningText = `⚠️ *PERINGATAN KETERTIBAN PAGUYUBAN* ⚠️\n` +
-                      `_SRJ GUARDIAN — PENJAGA KETERTIBAN GRUP_\n\n` +
-                      `Sampurasun Kang/Teh @${senderNumber},\n` +
-                      `Pesan Anda telah *DIHAPUS* oleh Cyber Security SRJ demi ketenteraman bersama.\n\n` +
-                      `📌 *Terdeteksi*: Ujaran Bernada Provokasi / Adu Domba / Bikin Gaduh\n\n` +
-                      `🛑 *SANKSI PEMBUAT KEGADUHAN*:\n` +
-                      `*1 KALI LAGI* memicu keributan atau memprovokasi anggota lain di grup, Anda akan *LANGSUNG DI-KICK* tanpa toleransi!`;
-
-                    console.log(`[DAEMON-ACTION] Mengirim peringatan provokasi ke grup ${groupJid}`);
-                    await sock.sendMessage(groupJid, {
-                      text: groupWarningText,
-                      mentions: [senderJid]
-                    }).catch(e => console.error('Gagal kirim peringatan provokasi ke grup:', e.message));
-                  }
-                }
-              }
-
-              // 2. LAPORAN PRIBADI JAPRI KE WHATSAPP ADMIN UTAMA
-              const currentDb = readDb();
-              const adminPhone = currentDb?.settings?.primaryAdminPhone?.replace(/[^0-9]/g, '');
-              if (adminPhone && (result.securityIncident || result.helpReport || result.moderationLog)) {
-                let alertMsg = '';
-                if (result.securityIncident) {
-                  alertMsg = `🛡️ *SRJ GUARDIAN — ALERT KEAMANAN*\n\n` +
-                    `⚠️ Ancaman: *${result.securityIncident.threatType}* (${result.securityIncident.riskLevel})\n` +
-                    `👥 Grup: ${isGroup ? 'Grup WhatsApp' : 'Private'}\n` +
-                    `👤 Pengirim: ${senderName} (+${senderJid.replace(/[^0-9]/g, '')})\n` +
-                    `💬 Pesan: "${text}"\n` +
-                    `🧠 Analisis: ${result.securityIncident.aiAnalysis}\n` +
-                    `🎯 Tindakan: ${result.actionTaken === 'MESSAGE_DELETED' ? 'Otomatis Dihapus dari Grup' : 'Lapor Admin'}`;
-                } else if (result.moderationLog) {
-                  alertMsg = `⚖️ *SRJ GUARDIAN — PERINGATAN MODERASI*\n\n` +
-                    `⚠️ Pelanggaran: *${result.moderationLog.ruleViolation}*\n` +
-                    `👥 Grup: ${isGroup ? 'Grup WhatsApp' : 'Private'}\n` +
-                    `👤 Pengirim: ${senderName} (+${senderJid.replace(/[^0-9]/g, '')})\n` +
-                    `💬 Pesan: "${text}"\n` +
-                    `🧠 Analisis: ${result.moderationLog.contextAnalysis}\n\n` +
-                    `_Keputusan sanksi ada di tangan Admin (tinjau di dashboard SRJ Guardian)._`;
-                } else if (result.helpReport) {
-                  alertMsg = `🤝 *SRJ GUARDIAN — AI SOCIAL CARE*\n\n` +
-                    `📌 Kategori: *${result.helpReport.category}* (Urgensi: ${result.helpReport.urgency})\n` +
-                    `👥 Grup: ${isGroup ? 'Grup WhatsApp' : 'Private'}\n` +
-                    `👤 Anggota: ${senderName} (+${senderJid.replace(/[^0-9]/g, '')})\n` +
-                    `💬 Pesan: "${result.helpReport.excerpt}"\n` +
-                    `📝 Rangkuman: ${result.helpReport.summary}\n\n` +
-                    `_Segera japri anggota secara bersahabat sesuai prinsip Silih Asih & Silih Asuh._`;
-                }
-
-                if (alertMsg) {
-                  await sock.sendMessage(`${adminPhone}@s.whatsapp.net`, { text: alertMsg }).catch(e => console.error('Gagal notif admin:', e.message));
-                }
-              }
-
-              return { actionTaken: Boolean(result.actionTaken === 'MESSAGE_DELETED' || result.securityIncident || result.moderationLog) };
-            }
-          } catch (apiErr) {
-            console.error('[DAEMON] Gagal dispatch ke pipeline:', apiErr.message);
-          }
+          return { actionTaken: false };
       } catch (err) {
         console.error('[DAEMON] Error handleOneMessage:', err.message);
       }
       return { actionTaken: false };
+    }
+
+    // =========================================================================
+    // SISTEM PEMBAGIAN TUGAS (ASYNC PIPELINE WORKER QUEUE)
+    // Memisahkan penanganan Socket WhatsApp dari beban berat AI / Database
+    // =========================================================================
+    const pipelineTaskQueue = [];
+    let isQueueWorkerRunning = false;
+
+    function enqueuePipelineTask(task) {
+      if (pipelineTaskQueue.length > 300) {
+        pipelineTaskQueue.shift();
+      }
+      pipelineTaskQueue.push(task);
+      startQueueWorker();
+    }
+
+    async function startQueueWorker() {
+      if (isQueueWorkerRunning || pipelineTaskQueue.length === 0) return;
+      isQueueWorkerRunning = true;
+
+      while (pipelineTaskQueue.length > 0) {
+        const task = pipelineTaskQueue.shift();
+        if (!task) break;
+        try {
+          await executePipelineTask(task);
+        } catch (taskErr) {
+          console.error('[ASYNC-WORKER] Error executing pipeline task:', taskErr.message);
+        }
+        await new Promise(r => setTimeout(r, 100));
+      }
+
+      isQueueWorkerRunning = false;
+    }
+
+    async function executePipelineTask(task) {
+      const {
+        groupJid,
+        groupName,
+        senderJid,
+        senderName,
+        messageId,
+        text,
+        mediaBase64,
+        mediaMimeType,
+        isViewOnce,
+        isBacklog,
+        isGroup
+      } = task;
+
+      try {
+        const res = await fetch('http://127.0.0.1:3000/api/pipeline/ingest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            groupJid,
+            groupName: groupName || (isGroup ? 'SUNDA RANTAU JOGJA' : 'Private Chat'),
+            senderJid,
+            senderName,
+            messageId,
+            text,
+            mediaBase64,
+            mediaMimeType
+          })
+        });
+
+        const data = await res.json();
+        const result = data?.data;
+
+        if (result) {
+          // Hapus pesan otomatis jika terdeteksi ancaman keamanan atau pelanggaran aturan moderasi
+          if (isGroup && (result.actionTaken === 'MESSAGE_DELETED' || result.securityIncident || result.moderationLog)) {
+            console.log(`[DAEMON-ACTION] Menghapus pesan ${messageId} dari ${senderName} di grup ${groupJid}`);
+            await sock.sendMessage(groupJid, {
+              delete: {
+                remoteJid: groupJid,
+                fromMe: false,
+                id: messageId,
+                participant: senderJid
+              }
+            }).catch(e => {
+              console.error('[DAEMON-DELETE] Gagal hapus pesan:', e.message);
+              if (e.message?.includes('admin') || e.message?.includes('403') || e.message?.includes('forbidden')) {
+                console.warn('[DAEMON-ADMIN-WARN] Nomor bot (+6285780459052) belum menjadi Admin di grup ini. Harap jadikan Admin agar bot bisa menghapus pesan!');
+              }
+            });
+          }
+
+          // 1. KIRIM PERINGATAN LANGSUNG KE DALAM GRUP WHATSAPP SAAT TERDETEKSI
+          if (isGroup) {
+            const senderNumber = senderJid.replace(/[^0-9]/g, '');
+
+            // A. Peringatan Ancaman Keamanan Siber
+            if (result.securityIncident) {
+              const threat = result.securityIncident.threatType;
+              const rawLower = (text || '').toLowerCase();
+              const isSaldoScam = /saldo.*masuk|cek saldo|penarikan|cairkan|klaim.*saldo|dana kaget|danakaget|hadiah|undian/i.test(rawLower);
+              const isJudolLink = /slot|gacor|judol|judi\s*online|zeus|maxwin|olympus|togel|toto\s*macau|situs\s*toto|bandar\s*toto|sbobet|bet88|rtp|depo/i.test(rawLower);
+
+              let secTitle = '🛡️ *PERINGATAN KEAMANAN SIBER & ANTI-PENIPUAN* 🛡️';
+              let threatHeader = '';
+              let advice = '';
+
+              if (threat === 'INAPPROPRIATE_MEDIA' || /vulgar|porno|asusila|bugil|sensual|view once|foto sekali lihat/i.test(result.securityIncident.aiAnalysis || '')) {
+                secTitle = '⛔ *PERINGATAN KERAS CYBER SECURITY: FOTO / KONTEN VULGAR & ASUSILA* ⛔';
+                threatHeader = isViewOnce
+                  ? '📌 *Terdeteksi*: Foto Sekali Lihat (View Once) Vulgar / Pornografi / Asusila'
+                  : '📌 *Terdeteksi*: Foto / Media Vulgar / Pornografi / Konten Tidak Senonoh';
+                advice = '⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n' +
+                  'Dilarang keras membagikan foto sekali lihat maupun media bernuansa pornografi/asusila di grup paguyuban SRJ!\n\n' +
+                  '🛑 *SANKSI PENGAMANAN SIBER*:\n' +
+                  '*1 KALI LAGI* terdeteksi membagikan konten asusila, nomor Anda akan *LANGSUNG DI-KICK & DI-BLACKLIST*!';
+              } else if (isJudolLink) {
+                secTitle = '🎰 *PERINGATAN KERAS DARI CYBER SECURITY: LINK JUDI ONLINE (JUDOL)* 🎰';
+                threatHeader = '📌 *Terdeteksi*: Tautan / Situs Perjudian Online (Slot Gacor / Togel / Taruhan)';
+                advice = '⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n' +
+                  'Tautan perjudian online dilarang keras dan melanggar hukum RI (Pasal 27 ayat 2 UU ITE).\n\n' +
+                  '🛑 *SANKSI KHUSUS JUDOL*:\n' +
+                  '*1 KALI LAGI* membagikan tautan judol, nomor Anda akan *LANGSUNG DI-KICK & DIBLOKIR PERMANEN* dari seluruh grup SRJ!';
+              } else if (threat === 'MALWARE' || rawLower.includes('.apk')) {
+                secTitle = '🛡️ *PERINGATAN KERAS DARI CYBER SECURITY: VIRUS & MALWARE (.APK)* 🛡️';
+                threatHeader = '📌 *Terdeteksi*: File Aplikasi Berbahaya (.APK Trojan Sniffer)';
+                advice = '⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n' +
+                  'File APK asing berisiko mencuri kode OTP dan menguras saldo rekening M-Banking!\n\n' +
+                  '🛑 *SANKSI PENGAMANAN SIBER*:\n' +
+                  '*1 KALI LAGI* menyebarkan file APK asing, nomor Anda akan *LANGSUNG DI-KICK & DI-BLACKLIST* oleh sistem!';
+              } else if (isSaldoScam) {
+                secTitle = '🛡️ *PERINGATAN KERAS DARI CYBER SECURITY: PENIPUAN SALDO & PHISHING* 🛡️';
+                threatHeader = '📌 *Terdeteksi*: Modus Penipuan Saldo Masuk / Link Pencairan Palsu / Phishing';
+                advice = '⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n' +
+                  '1. JANGAN PERNAH mengklik tautan/link yang menjanjikan saldo masuk, transfer gratis, hadiah tunai, atau undian!\n' +
+                  '2. JANGAN mengisi nomor rekening, PIN, atau kode OTP di tautan tidak resmi.\n\n' +
+                  '🛑 *SANKSI PENGAMANAN SIBER*:\n' +
+                  'Jika nomor Anda terus menyebarkan link penipuan serupa (indikasi akun telah dibajak), nomor Anda akan *SEKETIKA DI-KICK* demi melindungi rekening anggota grup!';
+              } else {
+                threatHeader = '📌 *Terdeteksi*: Tautan / Konten Phishing Berbahaya';
+                advice = '⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n' +
+                  'Tautan mencurigakan dapat mencuri data pribadi dan akun Anda. Jangan klik tautan asing!\n\n' +
+                  '🛑 *SANKSI PENGAMANAN SIBER*:\n' +
+                  '*1 KALI LAGI* mengirimkan tautan mencurigakan, nomor Anda akan *DI-KICK SEMENTARA* demi keamanan grup!';
+              }
+
+              const warningHeader = isBacklog 
+                ? `🚨 *WASPADA*: Pesan masuk saat pengawas offline dari @${senderNumber} telah *DIHAPUS OTOMATIS* demi keamanan grup.`
+                : `🚨 *WASPADA*: Pesan dari @${senderNumber} telah *DIHAPUS OTOMATIS* demi keamanan grup.`;
+
+              const securityWarningText = `${secTitle}\n_SRJ GUARDIAN — SISTEM KEAMANAN SIBER_\n\n` +
+                `${warningHeader}\n\n` +
+                `${threatHeader}\n\n` +
+                `${advice}`;
+
+              console.log(`[DAEMON-ACTION] Mengirim peringatan keamanan siber khusus ke grup ${groupJid}`);
+              await sock.sendMessage(groupJid, {
+                text: securityWarningText,
+                mentions: [senderJid]
+              }).catch(e => console.error('Gagal kirim peringatan keamanan ke grup:', e.message));
+
+            } else if (result.moderationLog) {
+              const rule = result.moderationLog.ruleViolation;
+
+              if (rule === 'JUDI_ONLINE') {
+                const groupWarningText = `🎰 *PERINGATAN KERAS DARI CYBER SECURITY: LARANGAN SITUS JUDI ONLINE (JUDOL)* 🎰\n` +
+                  `_SRJ GUARDIAN — SISTEM KEAMANAN SIBER_\n\n` +
+                  `🚨 *PEMBERITAHUAN SIBER*: Tautan / ajakan judi online dari @${senderNumber} telah *DIHAPUS OTOMATIS* dari grup!\n\n` +
+                  `📌 *Terdeteksi*: Promosi Tautan / Ajakan Judi Online (Slot Gacor / Togel / Taruhan Online)\n\n` +
+                  `⚠️ *PERINGATAN KERAS DARI CYBER SECURITY*:\n` +
+                  `Penyebaran tautan perjudian online melanggar hukum RI (Pasal 27 ayat 2 UU ITE) serta dilarang keras di komunitas SRJ. Nomor pengirim telah dicatat oleh sistem keamanan siber.\n\n` +
+                  `🛑 *SANKSI KHUSUS JUDOL*:\n` +
+                  `*1 KALI LAGI* terdeteksi membagikan tautan/ajakan judol, nomor Anda akan *LANGSUNG DI-KICK & DIBLOKIR PERMANEN* dari seluruh grup jaringan SRJ!`;
+
+                console.log(`[DAEMON-ACTION] Mengirim peringatan judi online ke grup ${groupJid}`);
+                await sock.sendMessage(groupJid, {
+                  text: groupWarningText,
+                  mentions: [senderJid]
+                }).catch(e => console.error('Gagal kirim peringatan judi online ke grup:', e.message));
+
+              } else if (rule === 'INAPPROPRIATE_BEHAVIOR') {
+                const groupWarningText = `⛔ *PERINGATAN KETERTIBAN: LARANGAN MAKSIAT & KONTEN TIDAK PANTAS* ⛔\n` +
+                  `_SRJ GUARDIAN — PENEGAK ATURAN PAGUYUBAN_\n\n` +
+                  `Perhatian Kang/Teh @${senderNumber},\n` +
+                  `Pesan Anda telah *DIHAPUS* oleh Cyber Security SRJ.\n\n` +
+                  `📌 *Terdeteksi*: Ajakan / Konten Tidak Pantas (Dugem / Miras / Mabuk / Maksiat / Asusila)\n\n` +
+                  `⚠️ *PERINGATAN KERAS DARI CYBER SECURITY & PENGURUS*:\n` +
+                  `Grup Paguyuban Sunda Rantau Jogja (SRJ) adalah wadah silaturahmi perantau yang tertib dan bermartabat. Dilarang keras mengajak pesta malam/dugem, mabuk miras, atau konten asusila!\n\n` +
+                  `🛑 *SANKSI PELANGGARAN ATURAN*:\n` +
+                  `*1 KALI LAGI* melakukan tindakan yang sama, hak keanggotaan Anda akan dicabut dan Anda akan *LANGSUNG DI-KICK* dari paguyuban!`;
+
+                console.log(`[DAEMON-ACTION] Mengirim peringatan maksiat/dugem ke grup ${groupJid}`);
+                await sock.sendMessage(groupJid, {
+                  text: groupWarningText,
+                  mentions: [senderJid]
+                }).catch(e => console.error('Gagal kirim peringatan perilaku ke grup:', e.message));
+
+              } else if (rule === 'INSULT') {
+                const groupWarningText = `⚠️ *PERINGATAN TATA KRAMA & ETIKA TUTUR KATA* ⚠️\n` +
+                  `_SRJ GUARDIAN — PENJAGA KETERTIBAN GRUP_\n\n` +
+                  `Sampurasun Kang/Teh @${senderNumber},\n` +
+                  `Pesan Anda telah *DIHAPUS* oleh Cyber Security SRJ.\n\n` +
+                  `📌 *Terdeteksi*: Penggunaan Kata Kasar / Hinaan / Makian Tidak Pantas\n\n` +
+                  `💡 *HIMBAUAN ETIKA*:\n` +
+                  `Harap jaga lisan, kesopanan, dan etika tutur kata saat berkomunikasi di grup. Dilarang mencaci, menghina, atau menggunakan kata-kata kotor. Mari saling menghargai sesama warga perantau.`;
+
+                console.log(`[DAEMON-ACTION] Mengirim peringatan tata krama ke grup ${groupJid}`);
+                await sock.sendMessage(groupJid, {
+                  text: groupWarningText,
+                  mentions: [senderJid]
+                }).catch(e => console.error('Gagal kirim peringatan tata krama ke grup:', e.message));
+
+              } else if (rule === 'FLEXING') {
+                const groupWarningText = `⚠️ *PERINGATAN KESETARAAN & EMPATI WARGA* ⚠️\n` +
+                  `_SRJ GUARDIAN — PENJAGA KETERTIBAN GRUP_\n\n` +
+                  `Sampurasun Kang/Teh @${senderNumber},\n` +
+                  `Pesan Anda telah *DIHAPUS* oleh Cyber Security SRJ.\n\n` +
+                  `📌 *Terdeteksi*: Pamer Kekayaan / Merendahkan Kondisi Anggota Lain\n\n` +
+                  `🛑 *SANKSI SOSIAL*:\n` +
+                  `Grup ini adalah wadah silaturahmi perantau untuk saling menguatkan. Pelanggaran berulang akan dikenakan sanksi *PEMBATASAN CHAT (MUTE)* di grup!`;
+
+                console.log(`[DAEMON-ACTION] Mengirim peringatan flexing ke grup ${groupJid}`);
+                await sock.sendMessage(groupJid, {
+                  text: groupWarningText,
+                  mentions: [senderJid]
+                }).catch(e => console.error('Gagal kirim peringatan flexing ke grup:', e.message));
+
+              } else {
+                const groupWarningText = `⚠️ *PERINGATAN KETERTIBAN PAGUYUBAN* ⚠️\n` +
+                  `_SRJ GUARDIAN — PENJAGA KETERTIBAN GRUP_\n\n` +
+                  `Sampurasun Kang/Teh @${senderNumber},\n` +
+                  `Pesan Anda telah *DIHAPUS* oleh Cyber Security SRJ demi ketenteraman bersama.\n\n` +
+                  `📌 *Terdeteksi*: Ujaran Bernada Provokasi / Adu Domba / Bikin Gaduh\n\n` +
+                  `🛑 *SANKSI PEMBUAT KEGADUHAN*:\n` +
+                  `*1 KALI LAGI* memicu keributan atau memprovokasi anggota lain di grup, Anda akan *LANGSUNG DI-KICK* tanpa toleransi!`;
+
+                console.log(`[DAEMON-ACTION] Mengirim peringatan provokasi ke grup ${groupJid}`);
+                await sock.sendMessage(groupJid, {
+                  text: groupWarningText,
+                  mentions: [senderJid]
+                }).catch(e => console.error('Gagal kirim peringatan provokasi ke grup:', e.message));
+              }
+            }
+          }
+
+          // 2. LAPORAN PRIBADI JAPRI KE WHATSAPP ADMIN UTAMA
+          const currentDb = readDb();
+          const adminPhone = currentDb?.settings?.primaryAdminPhone?.replace(/[^0-9]/g, '');
+          if (adminPhone && (result.securityIncident || result.helpReport || result.moderationLog)) {
+            let alertMsg = '';
+            if (result.securityIncident) {
+              alertMsg = `🛡️ *SRJ GUARDIAN — ALERT KEAMANAN*\n\n` +
+                `⚠️ Ancaman: *${result.securityIncident.threatType}* (${result.securityIncident.riskLevel})\n` +
+                `👥 Grup: ${isGroup ? 'Grup WhatsApp' : 'Private'}\n` +
+                `👤 Pengirim: ${senderName} (+${senderJid.replace(/[^0-9]/g, '')})\n` +
+                `💬 Pesan: "${text}"\n` +
+                `🧠 Analisis: ${result.securityIncident.aiAnalysis}\n` +
+                `🎯 Tindakan: ${result.actionTaken === 'MESSAGE_DELETED' ? 'Otomatis Dihapus dari Grup' : 'Lapor Admin'}`;
+            } else if (result.moderationLog) {
+              alertMsg = `⚖️ *SRJ GUARDIAN — PERINGATAN MODERASI*\n\n` +
+                `⚠️ Pelanggaran: *${result.moderationLog.ruleViolation}*\n` +
+                `👥 Grup: ${isGroup ? 'Grup WhatsApp' : 'Private'}\n` +
+                `👤 Pengirim: ${senderName} (+${senderJid.replace(/[^0-9]/g, '')})\n` +
+                `💬 Pesan: "${text}"\n` +
+                `🧠 Analisis: ${result.moderationLog.contextAnalysis}\n\n` +
+                `_Keputusan sanksi ada di tangan Admin (tinjau di dashboard SRJ Guardian)._`;
+            } else if (result.helpReport) {
+              alertMsg = `🤝 *SRJ GUARDIAN — AI SOCIAL CARE*\n\n` +
+                `📌 Kategori: *${result.helpReport.category}* (Urgensi: ${result.helpReport.urgency})\n` +
+                `👥 Grup: ${isGroup ? 'Grup WhatsApp' : 'Private'}\n` +
+                `👤 Anggota: ${senderName} (+${senderJid.replace(/[^0-9]/g, '')})\n` +
+                `💬 Pesan: "${result.helpReport.excerpt}"\n` +
+                `📝 Rangkuman: ${result.helpReport.summary}\n\n` +
+                `_Segera japri anggota secara bersahabat sesuai prinsip Silih Asih & Silih Asuh._`;
+            }
+
+            if (alertMsg) {
+              await sock.sendMessage(`${adminPhone}@s.whatsapp.net`, { text: alertMsg }).catch(e => console.error('Gagal notif admin:', e.message));
+            }
+          }
+        }
+      } catch (apiErr) {
+        console.error('[ASYNC-WORKER] Gagal dispatch ke pipeline:', apiErr.message);
+      }
     }
 
     // 1. Inbound Messages Listener (baik 'notify' pesan langsung maupun 'append' pesan offline)

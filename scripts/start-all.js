@@ -22,21 +22,26 @@ console.log('====================================================');
 
 const port = process.env.PORT || 3000;
 
-// 1. Jalankan Next.js Web Dashboard
-const nextProcess = spawn('npx', ['next', 'start', '-p', String(port)], {
-  stdio: 'inherit',
-  env: process.env
-});
+// 1. Jalankan Next.js Web Dashboard (dengan auto-restart jika crash)
+function startNext() {
+  console.log('[RUNNER] Memulai Next.js Web Server...');
+  const nextProcess = spawn('npx', ['next', 'start', '-p', String(port)], {
+    stdio: 'inherit',
+    env: process.env
+  });
 
-nextProcess.on('exit', (code) => {
-  console.error(`[RUNNER] Next.js keluar dengan kode ${code}`);
-  process.exit(code || 1);
-});
+  nextProcess.on('exit', (code) => {
+    console.warn(`[RUNNER] Next.js keluar dengan kode ${code}. Memulai ulang dalam 3 detik...`);
+    setTimeout(startNext, 3000);
+  });
+}
+
+startNext();
 
 // 2. Jalankan WhatsApp Background Daemon (dengan auto-restart jika putus)
 function startDaemon() {
   console.log('[RUNNER] Memulai WhatsApp Daemon Worker...');
-  const daemonProcess = spawn('node', ['scripts/daemon.js'], {
+  const daemonProcess = spawn('node', ['--max-old-space-size=4096', 'scripts/daemon.js'], {
     stdio: 'inherit',
     env: process.env
   });
@@ -60,7 +65,7 @@ if (selfUrl) {
       client.get(`${selfUrl}/api/health`, (res) => {
         // Discard data
         res.on('data', () => {});
-      }).on('error', (err) => {
+      }).on('error', () => {
         // Abaikan error ping
       });
     } catch (e) {}

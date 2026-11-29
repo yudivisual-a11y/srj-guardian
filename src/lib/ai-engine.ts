@@ -240,14 +240,18 @@ function runHeuristicIntelligence(text: string, hasMedia?: string): AIAnalysisRe
   // 2. Security Threat Detection (Phishing, Fake Balance/Saldo Masuk, Scams, APK Malware)
   const hasUrl = /https?:\/\/[^\s]+|www\.[^\s]+/i.test(lower);
   const isFakeBalanceOrScamReward = /(saldo.*(masuk|cair|klaim|gratis|rp)|(masuk|klaim|terima|dapat).*saldo|penarikan.*(saldo|dana)|dana kaget|danakaget|bagi.*duit|menang.*undian|hadiah.*(uang|tunai|jutaan)|bantuan.*(cair|bansos|pemerintah)|bonus.*rp|transfer.*berhasil)/i.test(lower);
-  const isPhishingAction = /(klik|buka|cek|klaim).*(link|tautan|di sini|disini|web|url|situs)|link.*(klaim|penarikan|daftar|hadiah)/i.test(lower);
+  const isPhishingAction = /(klik|buka|cek|klaim).*(link|tautan|di sini|disini|web|url|situs)|link.*(klaim|penarikan|hadiah)/i.test(lower);
   const isBankPhishing = /(login|aktivasi|blokir|update|verifikasi|otp).*(bca|mandiri|bri|bni|dana|ovo|gopay|shopeepay|bank)/i.test(lower);
   const isExplicitMalware = /\.apk|\.exe|\.scr|surat tilang.*(download|unduh)|undangan.*nikah.*\.apk|paket.*(jnt|jne|sicepat).*\.apk/i.test(lower);
 
+  // Pengecualian Aman: Tautan formulir pendaftaran edukasi, webinar, diksar, pelatihan, loker resmi
+  const isEducationalOrTraining = /(pendidikan|pelatihan|diksar|webinar|seminar|workshop|k3\s*umum|zoom meeting|lowongan kerja|loker|sertifikat)/i.test(lower);
+
   const isPhishing = isExplicitMalware || 
-    (hasUrl && (isFakeBalanceOrScamReward || isPhishingAction || isBankPhishing)) ||
+    (hasUrl && (isFakeBalanceOrScamReward || isBankPhishing)) ||
+    (hasUrl && isPhishingAction && !isEducationalOrTraining && (isFakeBalanceOrScamReward || isBankPhishing || /login|password|pin|rekening|otp/i.test(lower))) ||
     (isFakeBalanceOrScamReward && (isPhishingAction || /http|\.com|\.id|\.xyz|\.top/i.test(lower))) ||
-    /dana kaget|danakaget|klaim saldo|gratis saldo|login bca|klik link ini/i.test(lower);
+    /dana kaget|danakaget|klaim saldo|gratis saldo|login bca/i.test(lower);
 
   if (isPhishing || isExplicitMalware) {
     return {

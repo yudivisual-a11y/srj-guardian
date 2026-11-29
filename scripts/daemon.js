@@ -803,6 +803,8 @@ async function startWhatsAppDaemon(freshPairing = false) {
       const isViewOnce = Boolean(viewOnceMsg);
       const imageMsg = innerMsg?.imageMessage;
       const videoMsg = innerMsg?.videoMessage;
+      const stickerMsg = innerMsg?.stickerMessage;
+      const isSticker = Boolean(stickerMsg);
 
       const text = 
         innerMsg?.conversation || 
@@ -811,20 +813,22 @@ async function startWhatsAppDaemon(freshPairing = false) {
         videoMsg?.caption || 
         '';
 
-      // Jika tidak ada teks DAN bukan berkas gambar/video, lewati
-      if (!text.trim() && !imageMsg && !videoMsg) return;
+      // Jika tidak ada teks DAN bukan berkas gambar/video/stiker, lewati
+      if (!text.trim() && !imageMsg && !videoMsg && !stickerMsg) return;
 
-      // Download buffer media jika pesan berupa gambar / video / view once (DENGAN TIMEOUT AMAN 4s)
+      // Download buffer media jika pesan berupa gambar / video / view once / stiker (DENGAN TIMEOUT AMAN 4s)
       let mediaBase64 = null;
       let mediaMimeType = null;
-      if (imageMsg || videoMsg) {
-        // HANYA unduh jika ini Foto Sekali Lihat (View Once) ATAU pesan langsung (live)
+      if (imageMsg || videoMsg || stickerMsg) {
+        // HANYA unduh jika ini Foto Sekali Lihat (View Once), Stiker, ATAU pesan langsung (live)
         // Backlog media lama saat offline diabaikan agar soket tidak beku
-        if (isViewOnce || !isBacklog) {
+        if (isViewOnce || isSticker || !isBacklog) {
           try {
-            mediaMimeType = imageMsg?.mimetype || videoMsg?.mimetype || (imageMsg ? 'image/jpeg' : 'video/mp4');
+            mediaMimeType = stickerMsg?.mimetype || imageMsg?.mimetype || videoMsg?.mimetype || (stickerMsg ? 'image/webp' : (imageMsg ? 'image/jpeg' : 'video/mp4'));
             if (isViewOnce) {
               console.log(`[VIEW-ONCE-GUARD] 👁️ Foto sekali lihat (View Once) terdeteksi dari ${senderName} (${senderJid}) di ${groupJid}! Membuka & mendekripsi media...`);
+            } else if (isSticker) {
+              console.log(`[STICKER-GUARD] 🎨 Stiker WhatsApp diterima dari ${senderName} (${senderJid}) di ${groupJid}. Mengunduh & memeriksa stiker...`);
             }
             const downloadPromise = downloadMediaMessage(
               msg,
@@ -839,6 +843,8 @@ async function startWhatsAppDaemon(freshPairing = false) {
             if (buffer && buffer.length > 0) {
               if (isViewOnce) {
                 console.log(`[VIEW-ONCE-GUARD] 🔓 Berhasil membuka & mendekripsi foto sekali lihat (${Math.round(buffer.length / 1024)} KB)`);
+              } else if (isSticker) {
+                console.log(`[STICKER-GUARD] 📦 Berhasil mengunduh stiker (${Math.round(buffer.length / 1024)} KB, ${mediaMimeType})`);
               }
               if (buffer.length < 5 * 1024 * 1024) {
                 mediaBase64 = buffer.toString('base64');
@@ -851,7 +857,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
       }
 
       if (isBacklog) {
-        console.log(`[DAEMON-CATCHUP] 🔍 Memindai pesan tertinggal (${groupJid}) dari ${senderName}: "${(text || (isViewOnce ? '[VIEW ONCE]' : '[MEDIA]')).slice(0, 35)}..."`);
+        console.log(`[DAEMON-CATCHUP] 🔍 Memindai pesan tertinggal (${groupJid}) dari ${senderName}: "${(text || (isSticker ? '[STIKER]' : (isViewOnce ? '[VIEW ONCE]' : '[MEDIA]'))).slice(0, 35)}..."`);
       }
 
       // =========================================================================
@@ -1341,10 +1347,11 @@ async function startWhatsAppDaemon(freshPairing = false) {
             senderJid,
             senderName,
             messageId: msg.key.id,
-            text: text || (isViewOnce ? '[FOTO SEKALI LIHAT / VIEW ONCE]' : (mediaBase64 ? '[MEDIA GAMBAR/VIDEO]' : '')),
+            text: text || (isSticker ? '[STIKER WHATSAPP]' : (isViewOnce ? '[FOTO SEKALI LIHAT / VIEW ONCE]' : (mediaBase64 ? '[MEDIA GAMBAR/VIDEO]' : ''))),
             mediaBase64,
             mediaMimeType,
             isViewOnce,
+            isSticker,
             isBacklog,
             isGroup
           });
@@ -1400,6 +1407,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
         mediaBase64,
         mediaMimeType,
         isViewOnce,
+        isSticker,
         isBacklog,
         isGroup
       } = task;
@@ -1452,12 +1460,20 @@ async function startWhatsAppDaemon(freshPairing = false) {
               const rawLower = (text || '').toLowerCase();
               const isSaldoScam = /saldo.*masuk|cek saldo|penarikan|cairkan|klaim.*saldo|dana kaget|danakaget|hadiah|undian/i.test(rawLower);
               const isJudolLink = /slot|gacor|judol|judi\s*online|zeus|maxwin|olympus|togel|toto\s*macau|situs\s*toto|bandar\s*toto|sbobet|bet88|rtp|depo/i.test(rawLower);
+              const isStickerViolation = isSticker || /stiker/i.test(text || '') || /stiker/i.test(result.securityIncident.aiAnalysis || '');
 
               let secTitle = '🛡️ *PERINGATAN KEAMANAN SIBER & ANTI-PENIPUAN* 🛡️';
               let threatHeader = '';
               let advice = '';
 
-              if (threat === 'INAPPROPRIATE_MEDIA' || /vulgar|porno|asusila|bugil|sensual|view once|foto sekali lihat/i.test(result.securityIncident.aiAnalysis || '')) {
+              if (isStickerViolation) {
+                secTitle = '⛔ *PERINGATAN TERTIB: LARANGAN STIKER 18+ & KONTEN VULGAR* ⛔';
+                threatHeader = '📌 *Terdeteksi*: Stiker Bernuansa 18+ / Vulgar / Pornografi / Tidak Pantas';
+                advice = '⚠️ *PERINGATAN KERAS DEMI KENYAMANAN BERSAMA*:\n' +
+                  'Grup Paguyuban Sunda Rantau Jogja (SRJ) adalah wadah silaturahmi perantau yang beradab dan guyub rukun. Dilarang keras mengirimkan stiker 18+, gambar mesum, atau konten tidak senonoh!\n\n' +
+                  '🛑 *SANKSI PELANGGARAN*:\n' +
+                  '*1 KALI LAGI* mengirimkan stiker serupa, nomor Anda akan *LANGSUNG DI-KICK* dari grup!';
+              } else if (threat === 'INAPPROPRIATE_MEDIA' || /vulgar|porno|asusila|bugil|sensual|view once|foto sekali lihat/i.test(result.securityIncident.aiAnalysis || '')) {
                 secTitle = '⛔ *PERINGATAN KERAS CYBER SECURITY: FOTO / KONTEN VULGAR & ASUSILA* ⛔';
                 threatHeader = isViewOnce
                   ? '📌 *Terdeteksi*: Foto Sekali Lihat (View Once) Vulgar / Pornografi / Asusila'
@@ -1496,11 +1512,17 @@ async function startWhatsAppDaemon(freshPairing = false) {
                   '*1 KALI LAGI* mengirimkan tautan mencurigakan, nomor Anda akan *DI-KICK SEMENTARA* demi keamanan grup!';
               }
 
-              const warningHeader = isBacklog 
-                ? `🚨 *WASPADA*: Pesan masuk saat pengawas offline dari @${senderNumber} telah *DIHAPUS OTOMATIS* demi keamanan grup.`
-                : `🚨 *WASPADA*: Pesan dari @${senderNumber} telah *DIHAPUS OTOMATIS* demi keamanan grup.`;
+              const warningHeader = isStickerViolation
+                ? `🚨 *PEMBERITAHUAN*: Stiker dari @${senderNumber} telah *DIHAPUS OTOMATIS* demi kenyamanan bersama di grup.`
+                : (isBacklog 
+                    ? `🚨 *WASPADA*: Pesan masuk saat pengawas offline dari @${senderNumber} telah *DIHAPUS OTOMATIS* demi keamanan grup.`
+                    : `🚨 *WASPADA*: Pesan dari @${senderNumber} telah *DIHAPUS OTOMATIS* demi keamanan grup.`);
 
-              const securityWarningText = `${secTitle}\n_SRJ GUARDIAN — SISTEM KEAMANAN SIBER_\n\n` +
+              const subHeader = isStickerViolation 
+                ? '_SRJ GUARDIAN — SISTEM KEAMANAN SIBER & PENJAGA KENYAMANAN GRUP_'
+                : '_SRJ GUARDIAN — SISTEM KEAMANAN SIBER_';
+
+              const securityWarningText = `${secTitle}\n${subHeader}\n\n` +
                 `${warningHeader}\n\n` +
                 `${threatHeader}\n\n` +
                 `${advice}`;

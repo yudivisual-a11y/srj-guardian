@@ -42,6 +42,10 @@ ATURAN RESMI GRUP:
 4. Dilarang spam, penipuan, promo berlebihan, hoax.
 5. Saling menghargai (yang mapan jangan merendahkan yang berjuang).
 6. Dilarang keras mengajak dugem/clubbing liar, mabuk/miras, judi online/slot, prostitusi/open BO, LC (Lady Companion / pemandu karaoke), maupun konten pornografi/asusila/foto vulgar yang merusak marwah paguyuban.
+   PENTING TENTANG KATA MABUK / MABOK:
+   - "Mabuk perjalanan", "mabok perjalanan", "mabok darat", "mabok laut", "mabuk udara", "mabok mobil", "mabok bis/bus", "mabuk jalan", "pusing/mual saat naik kendaraan", "butuh obat antimo", "mabok duren", "mabok tugas/kerjaan" ADALAH KONDISI KESEHATAN ATAU KATA KIASAN BIASA, DAN SAMA SEKALI BUKAN PELANGGARAN!
+   - JANGAN PERNAH menghapus pesan atau memberi peringatan kepada anggota yang curhat mabuk perjalanan atau mual di kendaraan. Jika mereka meminta rekomendasi obat antimo atau bantuan di jalan, hal itu hal positif / Social Care yang wajar.
+   - Yang dilarang HANYALAH mabuk minuman keras (miras, ciu, arak, oplosan, alkohol, amer, tuak), pesta mabuk-mabukan, atau narkoba/obat terlarang.
 7. DILARANG KERAS MENGIRIM STIKER 18+ / VULGAR / MESUM / PORNOGRAFI:
    - Dilarang keras mengirim stiker bernuansa pornografi, pose erotis/syahwat, ketelanjangan (nudity), pakaian transparan/terbuka tak senonoh, anime hentai/ecchi vulgar, alat kelamin/organ intim, atau hal mesum lainnya.
    - Jika mendeteksi stiker WhatsApp dengan konten 18+/vulgar/erotis tersebut, WAJIB tandai sebagai:
@@ -293,9 +297,20 @@ function runHeuristicIntelligence(text: string, hasMedia?: string): AIAnalysisRe
     };
   }
 
+  // PENGECUALIAN KONDISI KESEHATAN / KATA KIASAN WAJAR (Mabuk Perjalanan / Mabok Darat / Laut / Mobil / Kiasan Wajar)
+  const isMotionSickness = /mab[ou]k\s*(perjalanan|darat|laut|udara|mobil|bis|bus|kereta|pesawat|kendaraan|jalan|pantura|tol)|(perjalanan|mobil|bis|bus|kereta|pesawat|kendaraan|jalan).*(mab[ou]k)|mab[ou]k.*(perjalanan|mobil|bis|bus|kereta|pesawat|kendaraan|jalan)|obat\s*mab[ou]k|antimo/i.test(lower) ||
+    (/\bmab[ou]k\b/i.test(lower) && /(mual|pusing|muntah|masuk\s*angin|tolak\s*angin|minyak\s*kayu\s*putih|fresh\s*care|salonpas|tugas|kerjaan|duren|durian|kepayang|cinta|janda)/i.test(lower));
+
+  // Miras & Pesta Mabuk Alkohol / Narkoba (HANYA jika terkait alkohol, miras, atau obat terlarang)
+  const isAlcoholOrDrugs = !isMotionSickness && (
+    /\b(miras|ciu|arak|oplosan|amer|soju|whiskey|vodka|tuak|mendem|ngablu|sabu|ganja|inex|ekstasi|sinte|trihex|tramadol|alprazolam)\b/i.test(lower) ||
+    /mab[ou]k\s*(bareng|miras|alkohol|ciu|arak|oplosan|amer|tuak|parah|berat)|pesta\s*mab[ou]k|minum\s*mab[ou]k|nyekek\s*botol/i.test(lower) ||
+    (/\bmab[ou]k\b/i.test(lower) && /\b(alkohol|minum|botol|nongkrong\s*mabuk|fly)\b/i.test(lower))
+  );
+
   // 4. Inappropriate Behavior (LC / Lady Companion, Prostitusi, Open BO, Pornografi, Asusila, Dugem, Miras, Narkoba)
   const isPornOrLc = /\b(lc|lady\s*companion|purel|pemandu\s*lagu|pemandu\s*karaoke|open\s*bo|openbo|bo\s*include|ava\s*bo|bokingan|bispak|bispun|michat|vcs|colmek|coli|bokep|porno|bugil|telanjang|pap\s*tt|pap\s*bugil|sange|ngentot|ngewe|lendir|lonte|perek|pelacur|pijat\s*plus|spa\s*plus|massage\s*plus|therapis\s*plus)\b/i.test(lower);
-  const isInappropriateBehavior = isPornOrLc || /\b(dugem|clubbing|diskotik|mabok|mabuk|miras|ciu|arak|oplosan|amer|soju|whiskey|vodka|tuak|mendem|ngablu|sabu|ganja|inex|ekstasi|sinte|trihex|tramadol|alprazolam|seks|mesum)\b|ajak dugem|ajak party|party liar|minum miras|nyekek botol|open bo|\b(ewe|entot)\b/i.test(lower);
+  const isInappropriateBehavior = !isMotionSickness && (isPornOrLc || isAlcoholOrDrugs || /\b(dugem|clubbing|diskotik|seks|mesum)\b|ajak dugem|ajak party|party liar|minum miras|open bo|\b(ewe|entot)\b/i.test(lower));
 
   if (isInappropriateBehavior) {
     return {

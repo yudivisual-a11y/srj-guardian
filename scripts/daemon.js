@@ -243,8 +243,9 @@ function inspectFastRules(rawText) {
     };
   }
 
-  // 6. Dugem / Miras / Mabuk / Narkoba / Maksiat Lainnya
-  const isMaksiat = /\b(dugem|mabuk\s*bareng|miras|oplosan|pesta\s*miras|ciu|arak|tuak|mendem|ngablu|sabu|ganja|inex|ekstasi|sinte|tramadol)\b/i.test(lower);
+  // 6. Dugem / Miras / Mabuk / Narkoba / Maksiat Lainnya (Pengecualian: Mabuk Perjalanan / Motion Sickness)
+  const isMotionSickness = /mab[ou]k\s*(perjalanan|darat|laut|udara|mobil|bis|bus|kereta|pesawat|kendaraan|jalan)|obat\s*mab[ou]k|antimo/i.test(lower);
+  const isMaksiat = !isMotionSickness && /\b(dugem|mabuk\s*bareng|miras|oplosan|pesta\s*miras|ciu|arak|tuak|mendem|ngablu|sabu|ganja|inex|ekstasi|sinte|tramadol)\b/i.test(lower);
   if (isMaksiat) {
     return {
       type: 'INAPPROPRIATE_BEHAVIOR',

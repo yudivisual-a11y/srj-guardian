@@ -160,9 +160,16 @@ function inspectFastRules(rawText) {
     return null; // Mutlak aman, lewatkan langsung!
   }
 
-  // 1. Judi Online / Judol / Slot / Gacor
-  const isJudol = /\b(slot|gacor|zeus|maxwin|olympus|pragmatic|mahjong|togel|toto\s*macau|sbobet|bet88|depo|wd|sensational|scatter|judol|judi\s*online)\b/i.test(lower) ||
-    /slot777|slot88|rtp-slot|rtp-live|depo-pulsa|link-gacor/i.test(lower);
+  // 1. Judi Online / Judol / Slot (Pengecualian: Slang bahasa sehari-hari 'gacor pisan', 'ojol gacor', 'depo bangunan', 'wd-40')
+  const isNonJudolContext = 
+    /gacor\s*(pisan|euy|eta|kang|teh|mang|om|bro|bgt|banget|parah|uy|mantap|keren|asli|amat|cakep)|orderan.*gacor|ojol.*gacor|burung.*gacor|suara.*gacor|motor.*gacor|pemain.*gacor|striker.*gacor|gacor\s*(maenna|mainnya)|akun.*(ojol|grab|gojek|maxim|shopee).*gacor|depo\s*(bangunan|pertamina|air|kereta|bus)|wd-?40|harddisk.*wd|wd.*(blue|black|passport)/i.test(lower);
+
+  const isExplicitJudol = /\b(judol|judi\s*online|slot\s*gacor|pola\s*gacor|link\s*gacor|situs\s*gacor|rtp\s*gacor|web\s*gacor|slot777|slot88|link\s*slot|situs\s*slot|daftar\s*slot|main\s*slot|agen\s*slot|bo\s*slot|judi\s*slot|taruhan\s*(judi|bola|online)|bandar\s*(togel|toto|judi)|situs\s*(toto|togel|judol)|link\s*(toto|togel|judol)|toto\s*(macau|gelap|sgp|hk)|togel\s*(macau|sgp|hk|sidney)|togel|sbobet|bet88|depo\s*pulsa|depo\s*(10|20|25|50)k|minimal\s*depo|rtp\s*(live|slot)|gates\s*of\s*olympus|kakek\s*zeus|mahjong\s*ways|pragmatic\s*play|scatter\s*(hitam|naga|pecah)|maxwin\s*(x500|x1000|slot))\b/i.test(lower);
+
+  const hasJudolContext = /(judi|taruhan|uang\s*asli|cuan\s*slot|menang\s*slot|kemenangan|saldo|rekening|jackpot|jp\s*paus|jp\s*massal|pecah\s*x|link|daftar|klik|https?:\/\/)/i.test(lower);
+  const isAmbiguousJudol = !isNonJudolContext && /\b(slot|zeus|olympus|maxwin|pragmatic|mahjong|sensational|scatter|depo|wd)\b/i.test(lower) && hasJudolContext;
+
+  const isJudol = !isNonJudolContext && (isExplicitJudol || isAmbiguousJudol);
   if (isJudol) {
     return {
       type: 'JUDI_ONLINE',

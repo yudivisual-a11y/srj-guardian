@@ -46,6 +46,11 @@ ATURAN RESMI GRUP:
    - "Mabuk perjalanan", "mabok perjalanan", "mabok darat", "mabok laut", "mabuk udara", "mabok mobil", "mabok bis/bus", "mabuk jalan", "pusing/mual saat naik kendaraan", "butuh obat antimo", "mabok duren", "mabok tugas/kerjaan" ADALAH KONDISI KESEHATAN ATAU KATA KIASAN BIASA, DAN SAMA SEKALI BUKAN PELANGGARAN!
    - JANGAN PERNAH menghapus pesan atau memberi peringatan kepada anggota yang curhat mabuk perjalanan atau mual di kendaraan. Jika mereka meminta rekomendasi obat antimo atau bantuan di jalan, hal itu hal positif / Social Care yang wajar.
    - Yang dilarang HANYALAH mabuk minuman keras (miras, ciu, arak, oplosan, alkohol, amer, tuak), pesta mabuk-mabukan, atau narkoba/obat terlarang.
+   PENTING TENTANG KATA "GACOR" & SLANG LAINNYA:
+   - Kata "gacor" adalah bahasa gaul populer di Indonesia & Sunda yang sering berarti hebat, keren, performa mantap, banyak orderan ojol, atau burung berkicau merdu.
+   - Contoh BUKAN JUDOL dan WAJIB LOLOS (JANGAN PERNAH DIHAPUS): "aduh gacor pisan eta" (pujian mantap), "orderan ojol lagi gacor", "burung murai na gacor pisan", "pemain persib gacor", "suarana gacor kang", "motorna gacor".
+   - "Gacor" HANYA merupakan pelanggaran judol jika secara eksplisit membicarakan judi online, slot, rtp, deposit saldo uang, atau membagikan link situs slot (seperti "slot gacor", "pola gacor hari ini", "link gacor maxwin", "daftar situs gacor").
+   - Begitu pula kata "depo" untuk toko bahan bangunan ("depo bangunan"), "depo pertamina", atau "WD-40" untuk pelumas rantai, ADALAH AMAN dan BUKAN judol.
 7. DILARANG KERAS MENGIRIM STIKER 18+ / VULGAR / MESUM / PORNOGRAFI:
    - Dilarang keras mengirim stiker bernuansa pornografi, pose erotis/syahwat, ketelanjangan (nudity), pakaian transparan/terbuka tak senonoh, anime hentai/ecchi vulgar, alat kelamin/organ intim, atau hal mesum lainnya.
    - Jika mendeteksi stiker WhatsApp dengan konten 18+/vulgar/erotis tersebut, WAJIB tandai sebagai:
@@ -282,7 +287,16 @@ function runHeuristicIntelligence(text: string, hasMedia?: string): AIAnalysisRe
   }
 
   // 3. Judi Online / Judol Detection (Slot Gacor, Togel, Situs Judi, Zeus, Maxwin, Taruhan)
-  const isJudiOnline = /\b(judol|slot|gacor|zeus|olympus|maxwin|sensational|scatter|pragmatic|togel|toto\s*macau|toto\s*gelap|bandar\s*toto|situs\s*toto|link\s*toto|sbobet|baccarat|roulette|kasino)\b|judi online|slot gacor|pola gacor|deposit pulsa|depo 10k|depo 20k|depo 25k|depo 50k|link slot|situs slot|bandar togel|toto macau|togel hk|togel sgp|agen slot|rtp live|rtp slot|link gacor|taruhan bola|taruhan judi|main slot|daftar slot|situs judol|link judol/i.test(lower);
+  // Pengecualian Bahasa Gaul / Sehari-hari (Bukan Judol): "gacor pisan", "ojol gacor", "burung gacor", "depo bangunan", dll.
+  const isNonJudolContext = 
+    /gacor\s*(pisan|euy|eta|kang|teh|mang|om|bro|bgt|banget|parah|uy|mantap|keren|asli|amat|cakep)|orderan.*gacor|ojol.*gacor|burung.*gacor|suara.*gacor|motor.*gacor|pemain.*gacor|striker.*gacor|gacor\s*(maenna|mainnya)|akun.*(ojol|grab|gojek|maxim|shopee).*gacor|depo\s*(bangunan|pertamina|air|kereta|bus)|wd-?40|harddisk.*wd|wd.*(blue|black|passport)/i.test(lower);
+
+  const isExplicitJudol = /\b(judol|judi\s*online|slot\s*gacor|pola\s*gacor|link\s*gacor|situs\s*gacor|rtp\s*gacor|web\s*gacor|slot777|slot88|link\s*slot|situs\s*slot|daftar\s*slot|main\s*slot|agen\s*slot|bo\s*slot|judi\s*slot|taruhan\s*(judi|bola|online)|bandar\s*(togel|toto|judi)|situs\s*(toto|togel|judol)|link\s*(toto|togel|judol)|toto\s*(macau|gelap|sgp|hk)|togel\s*(macau|sgp|hk|sidney)|togel|sbobet|bet88|depo\s*pulsa|depo\s*(10|20|25|50)k|minimal\s*depo|rtp\s*(live|slot)|gates\s*of\s*olympus|kakek\s*zeus|mahjong\s*ways|pragmatic\s*play|scatter\s*(hitam|naga|pecah)|maxwin\s*(x500|x1000|slot))\b/i.test(lower);
+
+  const hasJudolContext = /(judi|taruhan|uang\s*asli|cuan\s*slot|menang\s*slot|kemenangan|saldo|rekening|jackpot|jp\s*paus|jp\s*massal|pecah\s*x|link|daftar|klik|https?:\/\/)/i.test(lower);
+  const isAmbiguousJudol = !isNonJudolContext && /\b(slot|zeus|olympus|maxwin|pragmatic|mahjong|sensational|scatter|depo|wd)\b/i.test(lower) && hasJudolContext;
+
+  const isJudiOnline = !isNonJudolContext && (isExplicitJudol || isAmbiguousJudol);
 
   if (isJudiOnline) {
     return {

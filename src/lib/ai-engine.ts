@@ -429,13 +429,30 @@ export async function generateAnnouncementMotivationWithGemini(
 
   const nowWib = new Intl.DateTimeFormat('id-ID', {
     dateStyle: 'full',
+    timeStyle: 'short',
     timeZone: 'Asia/Jakarta'
   }).format(new Date());
+
+  const hourWib = Number(
+    new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Jakarta'
+    }).format(new Date())
+  );
+  const timeOfDayLabel =
+    hourWib >= 4 && hourWib < 11
+      ? 'pagi hari'
+      : hourWib >= 11 && hourWib < 15
+      ? 'siang hari'
+      : hourWib >= 15 && hourWib < 18
+      ? 'sore hari'
+      : 'malam hari';
 
   const contextLabel =
     triggerType === 'MILESTONE'
       ? `Pencapaian baru jumlah anggota grup telah menembus ${memberCount} saudara perantau!`
-      : `Pengumuman rutin komunitas (${nowWib}) — Total saat ini terdapat ${memberCount} anggota bergabung.`;
+      : `Pengumuman rutin komunitas (${nowWib} WIB — suasana ${timeOfDayLabel}) — Total saat ini terdapat ${memberCount} anggota bergabung.`;
 
   const headerLine =
     triggerType === 'MILESTONE'
@@ -462,7 +479,7 @@ Seed keunikan: ${Date.now()}-${Math.floor(Math.random() * 10000)}
 
 ${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang kalimat, metafora, maupun gaya pembukaan dari pengumuman sebelumnya ini:\n${recentSnippets}\n` : ''}
 Aturan penulisan WAJIB:
-1. Gunakan Bahasa Indonesia yang baik, hangat, akrab, dan saling menguatkan (boleh sisipkan sedikit salam Sunda seperti "Sampurasun" atau ungkapan "Silih Asah, Silih Asih, Silih Asuh" secara natural, tapi isi utama harus Bahasa Indonesia yang mudah dipahami semua orang).
+1. Gunakan Bahasa Indonesia yang baik, hangat, akrab, dan saling menguatkan, serta sesuaikan sapaan waktu dengan **${timeOfDayLabel}** sekarang (jangan menyapa pagi jika sedang malam hari). Boleh sisipkan sedikit sapaan Sunda natural seperti "Sampurasun" atau ungkapan "Silih Asah, Silih Asih, Silih Asuh".
 2. Sebutkan secara alami bahwa keluarga besar kita di grup "${groupName}" kini berjumlah ${memberCount} anggota perantau di Yogyakarta.
 3. Berikan semangat yang segar, tulus, dan berbeda dari biasanya sesuai tema khusus di atas.
 4. Sertakan tepat subjudul "💬 *Pesan Hari Ini*:" sebelum paragraf motivasi (JANGAN pernah menulis "Pesan Penguat Hari Ini").

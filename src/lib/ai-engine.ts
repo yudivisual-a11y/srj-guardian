@@ -481,5 +481,5 @@ Aturan penulisan WAJIB:
       `✨ _Silih Asah, Silih Asih, Silih Asuh — Nulung ka nu butuh, nalang ka nu susah._`;
   }
 
-  return `${headerLine}\n_Grup: ${groupName} • ${memberCount} Anggota Aktif_\n\n${motivationBody}`;
+  return `${headerLine}\n_Grup: ${groupName} • ${memberCount} Anggota Aktif_\n\n${motivationBody}\n\n📣 *@semua* — Mari terus saling menjaga, menguatkan, dan meramaikan silaturahmi kita bersama! 🤝`;
 }

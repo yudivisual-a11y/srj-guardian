@@ -92,6 +92,7 @@ let connectionState = 'DISCONNECTED'; // 'DISCONNECTED' | 'CONNECTING' | 'CONNEC
 let reconnectTimer = null;
 let currentPairingCode = null;
 let triggerSyncGroups = null;
+let triggerDispatchAnnouncements = null;
 let activeSocketIntervals = [];
 
 function clearSocketIntervals() {
@@ -437,14 +438,30 @@ async function startWhatsAppDaemon(freshPairing = false) {
         const isAlive = connectionState === 'CONNECTED' && (sock?.ws?.isOpen || sock?.ws?.socket?.readyState === 1);
         if (!isAlive) return false;
 
-        console.log(`[ANNOUNCEMENT-AI] 📣 Menyiapkan pengumuman [${triggerType}] untuk "${targetName}" (${memberCount} anggota)...`);
+        let liveName = targetName;
+        let liveCount = memberCount;
+        let mentionJids = [];
+
+        try {
+          const liveMeta = await sock.groupMetadata(targetJid);
+          if (liveMeta?.subject) liveName = liveMeta.subject;
+          if (Array.isArray(liveMeta?.participants)) {
+            liveCount = liveMeta.participants.length;
+            const myRaw = sock.user?.id ? sock.user.id.split(':')[0] : '';
+            mentionJids = liveMeta.participants
+              .map(p => p.id)
+              .filter(id => Boolean(id) && (!myRaw || !id.startsWith(myRaw)));
+          }
+        } catch {}
+
+        console.log(`[ANNOUNCEMENT-AI] 📣 Menyiapkan pengumuman [${triggerType}] untuk "${liveName}" (${liveCount} anggota, mention @semua: ${mentionJids.length})...`);
         const res = await fetch('http://127.0.0.1:3000/api/announcements/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             groupJid: targetJid,
-            groupName: targetName,
-            memberCount,
+            groupName: liveName,
+            memberCount: liveCount,
             triggerType
           })
         });
@@ -452,8 +469,11 @@ async function startWhatsAppDaemon(freshPairing = false) {
         const data = await res.json();
         const messageText = data?.data?.messageText;
         if (res.ok && messageText) {
-          await sock.sendMessage(targetJid, { text: messageText });
-          console.log(`[ANNOUNCEMENT-AI] ✅ Pengumuman & motivasi berhasil dikirim ke "${targetName}" (${targetJid})!`);
+          await sock.sendMessage(targetJid, {
+            text: messageText,
+            mentions: mentionJids
+          });
+          console.log(`[ANNOUNCEMENT-AI] ✅ Pengumuman & motivasi (@semua -> ${mentionJids.length} peserta) terkirim ke "${liveName}" (${targetJid})!`);
           return true;
         }
       } catch (err) {
@@ -461,6 +481,21 @@ async function startWhatsAppDaemon(freshPairing = false) {
       }
       return false;
     }
+
+    triggerDispatchAnnouncements = async (overrideGroupJids) => {
+      const dbNow = readDb();
+      const targetJids = Array.isArray(overrideGroupJids) && overrideGroupJids.length > 0
+        ? overrideGroupJids
+        : (dbNow?.announcementConfig?.targetGroupJids || []);
+      const results = [];
+      for (const gjid of targetJids) {
+        const meta = dbNow?.monitoredGroups?.find(g => g.groupJid === gjid);
+        const ok = await dispatchAnnouncementForGroup(gjid, meta?.groupName || 'SUNDA RANTAU JOGJA', meta?.memberCount || 0, 'SCHEDULED');
+        results.push({ groupJid: gjid, groupName: meta?.groupName || gjid, sent: ok });
+        await new Promise(r => setTimeout(r, 1200));
+      }
+      return results;
+    };
 
     function getWibClockInfo() {
       const now = new Date();
@@ -2038,6 +2073,16 @@ setInterval(async () => {
           success: false,
           error: syncErr.message || 'Gagal sinkronisasi grup.'
         }, null, 2));
+      }
+    } else if (cmd.command === 'DISPATCH_ANNOUNCEMENTS') {
+      console.log('[DAEMON-IPC] Menjalankan pengiriman pengumuman anggota + @semua sekarang...');
+      try {
+        if (!triggerDispatchAnnouncements) throw new Error('Daemon WhatsApp belum siap');
+        const results = await triggerDispatchAnnouncements(cmd.groupJids);
+        fs.writeFileSync(RESP_FILE, JSON.stringify({ id: cmd.id, success: true, results }, null, 2));
+      } catch (err) {
+        console.error('[DAEMON-IPC] Gagal dispatch pengumuman:', err.message);
+        fs.writeFileSync(RESP_FILE, JSON.stringify({ id: cmd.id, success: false, error: err.message }, null, 2));
       }
     } else if (cmd.command === 'SEND_MESSAGE') {
       console.log(`[DAEMON-IPC] Mengirim pesan manual via socket ke ${cmd.to}...`);

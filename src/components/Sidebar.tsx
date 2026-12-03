@@ -16,7 +16,8 @@ import {
   Terminal,
   Cpu,
   Wifi,
-  ChevronRight
+  ChevronRight,
+  Megaphone
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -101,6 +102,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onClose }) => {
       title: 'KOMUNITAS & SIMULATOR',
       items: [
         { href: '/social-care', label: 'Radar Social Care', icon: HeartHandshake, desc: 'Bantuan Warga & Loker Jogja', badge: helpCount, badgeColor: 'bg-srjgold-500/20 text-srjgold-400 border-srjgold-500/30' },
+        { href: '/announcements', label: 'Pengumuman & Motivasi', icon: Megaphone, desc: 'Jadwal Anggota & AI Gemini' },
         { href: '/test-lab', label: 'Test Lab Simulator', icon: FlaskConical, desc: 'Uji Skenario Pesan & AI' },
         { href: '/settings', label: 'Pengaturan Sistem', icon: Settings, desc: 'API Gemini, Filter & Admin' },
       ]

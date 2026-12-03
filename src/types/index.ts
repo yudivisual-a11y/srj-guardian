@@ -58,6 +58,7 @@ export interface MonitoredGroup {
   id: string;
   groupJid: string;
   groupName: string;
+  memberCount?: number;
   isActive: boolean;
   autoScanUrls: boolean;
   autoModContent: boolean;
@@ -159,6 +160,30 @@ export interface AdminNotificationPayload {
   aiAnalysis: string;
   riskLevel: 'AMAN' | 'PERLU_DIPERIKSA' | 'BERBAHAYA' | 'KRITIS';
   suggestedAction: string;
+}
+
+export interface AnnouncementConfig {
+  enabled: boolean;
+  targetGroupJids: string[];
+  scheduleEnabled: boolean;
+  scheduleFrequency: 'daily' | 'weekly';
+  scheduleTimeWib: string; // HH:mm e.g. '07:00'
+  scheduleWeeklyDay: number; // 0 (Minggu) - 6 (Sabtu)
+  milestoneEnabled: boolean;
+  milestoneStep: number; // kelipatan anggota, misal 10
+  lastDailySentDate?: string; // YYYY-MM-DD (WIB)
+  lastAnnouncedCountByGroup?: Record<string, number>;
+  updatedAt?: string;
+}
+
+export interface AnnouncementLog {
+  id: string;
+  timestamp: string;
+  groupJid: string;
+  groupName: string;
+  memberCount: number;
+  triggerType: 'SCHEDULED' | 'MILESTONE';
+  messageText: string;
 }
 
 

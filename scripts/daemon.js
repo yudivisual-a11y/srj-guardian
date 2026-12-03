@@ -432,6 +432,64 @@ async function startWhatsAppDaemon(freshPairing = false) {
     let isSyncingGroups = false;
     let lastSyncTime = 0;
 
+    async function dispatchAnnouncementForGroup(targetJid, targetName, memberCount, triggerType) {
+      try {
+        const isAlive = connectionState === 'CONNECTED' && (sock?.ws?.isOpen || sock?.ws?.socket?.readyState === 1);
+        if (!isAlive) return false;
+
+        console.log(`[ANNOUNCEMENT-AI] 📣 Menyiapkan pengumuman [${triggerType}] untuk "${targetName}" (${memberCount} anggota)...`);
+        const res = await fetch('http://127.0.0.1:3000/api/announcements/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            groupJid: targetJid,
+            groupName: targetName,
+            memberCount,
+            triggerType
+          })
+        });
+
+        const data = await res.json();
+        const messageText = data?.data?.messageText;
+        if (res.ok && messageText) {
+          await sock.sendMessage(targetJid, { text: messageText });
+          console.log(`[ANNOUNCEMENT-AI] ✅ Pengumuman & motivasi berhasil dikirim ke "${targetName}" (${targetJid})!`);
+          return true;
+        }
+      } catch (err) {
+        console.error(`[ANNOUNCEMENT-AI] Gagal mengirim pengumuman ke ${targetJid}:`, err.message);
+      }
+      return false;
+    }
+
+    function getWibClockInfo() {
+      const now = new Date();
+      const dateStr = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jakarta',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(now);
+      const timeStr = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jakarta',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).format(now);
+      const dayShort = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Jakarta',
+        weekday: 'short'
+      }).format(now);
+      const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+      const [hh, mm] = timeStr.split(':').map(Number);
+      return {
+        dateStr,
+        timeStr,
+        totalMinutes: (hh * 60) + mm,
+        dayOfWeek: dayMap[dayShort] ?? 0
+      };
+    }
+
     async function syncGroups(force = false) {
       if (isSyncingGroups) return 0;
       const now = Date.now();
@@ -440,6 +498,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
       isSyncingGroups = true;
       lastSyncTime = now;
       let foundCount = 0;
+      const pendingMilestones = [];
 
       try {
         const myJid = sock.user?.id ? sock.user.id.split(':')[0] + '@s.whatsapp.net' : '';
@@ -469,9 +528,11 @@ async function startWhatsAppDaemon(freshPairing = false) {
             const isBotAdmin = g.participants?.some(p => p.id === myJid && (p.admin === 'admin' || p.admin === 'superadmin')) || false;
             const existing = existingMap.get(g.id);
             const isSrjOrSecurity = /srj|sunda|keamanan|security|rantau|jogja/i.test(g.subject || '');
+            const memberCount = Array.isArray(g.participants) ? g.participants.length : (existing?.memberCount || 0);
 
             if (existing) {
               existing.groupName = g.subject || existing.groupName;
+              existing.memberCount = memberCount;
               existing.autoDeleteThreats = isBotAdmin;
               // Jika grup bernuansa SRJ / Keamanan, pastikan aktif
               if (isSrjOrSecurity && !existing.isActive) {
@@ -485,6 +546,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
                 id: `grp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
                 groupJid: g.id,
                 groupName: g.subject || 'Grup WhatsApp',
+                memberCount,
                 isActive: isSrjOrSecurity, // Otomatis aktif untuk grup SRJ!
                 autoScanUrls: true,
                 autoModContent: true,
@@ -494,12 +556,62 @@ async function startWhatsAppDaemon(freshPairing = false) {
                 createdAt: new Date().toISOString()
               };
               updatedList.push(newGrp);
-              console.log(`[DAEMON-DISCOVERY] Grup terdeteksi: "${g.subject}" (Status: ${isSrjOrSecurity ? 'OTOMATIS AKTIF' : 'NONAKTIF'}, Admin: ${isBotAdmin ? 'YA' : 'BELUM'})`);
+              console.log(`[DAEMON-DISCOVERY] Grup terdeteksi: "${g.subject}" (${memberCount} anggota, Status: ${isSrjOrSecurity ? 'OTOMATIS AKTIF' : 'NONAKTIF'}, Admin: ${isBotAdmin ? 'YA' : 'BELUM'})`);
             }
           }
 
           db.monitoredGroups = updatedList;
+
+          // Inisialisasi konfigurasi pengumuman jika belum ada + evaluasi kelipatan anggota
+          if (!db.announcementConfig) {
+            const defaultTargets = updatedList
+              .filter(g => g.isActive && /srj|sunda|rantau|jogja/i.test(g.groupName))
+              .map(g => g.groupJid);
+            db.announcementConfig = {
+              enabled: true,
+              targetGroupJids: defaultTargets,
+              scheduleEnabled: true,
+              scheduleFrequency: 'daily',
+              scheduleTimeWib: '07:00',
+              scheduleWeeklyDay: 1,
+              milestoneEnabled: true,
+              milestoneStep: 10,
+              lastAnnouncedCountByGroup: {},
+              updatedAt: new Date().toISOString()
+            };
+          }
+
+          const cfg = db.announcementConfig;
+          if (!cfg.lastAnnouncedCountByGroup) cfg.lastAnnouncedCountByGroup = {};
+          const step = Math.max(1, Number(cfg.milestoneStep) || 10);
+
+          if (cfg.enabled && cfg.milestoneEnabled && Array.isArray(cfg.targetGroupJids)) {
+            for (const grp of updatedList) {
+              if (!cfg.targetGroupJids.includes(grp.groupJid)) continue;
+              const count = grp.memberCount || 0;
+              if (count <= 0) continue;
+
+              const currentMilestone = Math.floor(count / step) * step;
+              const recorded = cfg.lastAnnouncedCountByGroup[grp.groupJid];
+
+              if (recorded === undefined) {
+                // Catat baseline awal tanpa memicu spam saat bot pertama aktif
+                cfg.lastAnnouncedCountByGroup[grp.groupJid] = currentMilestone;
+              } else if (currentMilestone > recorded && currentMilestone > 0) {
+                cfg.lastAnnouncedCountByGroup[grp.groupJid] = currentMilestone;
+                pendingMilestones.push({
+                  groupJid: grp.groupJid,
+                  groupName: grp.groupName,
+                  memberCount: count
+                });
+              }
+            }
+          }
         });
+
+        for (const item of pendingMilestones) {
+          await dispatchAnnouncementForGroup(item.groupJid, item.groupName, item.memberCount, 'MILESTONE');
+        }
       } catch (err) {
         console.error('[DAEMON-DISCOVERY] Gagal sinkronisasi grup:', err.message);
         if (err.message && err.message.includes('rate-overlimit')) {
@@ -744,6 +856,65 @@ async function startWhatsAppDaemon(freshPairing = false) {
       } catch (e) {}
     }, 10 * 60 * 1000);
     activeSocketIntervals.push(periodicGroupSync);
+
+    // =========================================================================
+    // PENJADWAL OTOMATIS PENGUMUMAN ANGGOTA & MOTIVASI AI GEMINI
+    // Memeriksa jadwal rutin harian/mingguan (WIB) setiap 60 detik
+    // =========================================================================
+    const announcementScheduler = setInterval(async () => {
+      try {
+        const isAlive = connectionState === 'CONNECTED' && (sock?.ws?.isOpen || sock?.ws?.socket?.readyState === 1);
+        if (!isAlive) return;
+
+        const dbNow = readDb();
+        const cfg = dbNow?.announcementConfig;
+        if (!cfg || !cfg.enabled || !cfg.scheduleEnabled) return;
+        if (!Array.isArray(cfg.targetGroupJids) || cfg.targetGroupJids.length === 0) return;
+
+        const wib = getWibClockInfo();
+        if (cfg.lastDailySentDate === wib.dateStr) return;
+
+        if (cfg.scheduleFrequency === 'weekly' && wib.dayOfWeek !== Number(cfg.scheduleWeeklyDay)) {
+          return;
+        }
+
+        const [schedH, schedM] = (cfg.scheduleTimeWib || '07:00').split(':').map(Number);
+        const scheduledTotalMinutes = (schedH * 60) + schedM;
+
+        // Kirim jika waktu WIB saat ini berada dalam rentang [jam jadwal, jam jadwal + 59 menit]
+        if (wib.totalMinutes < scheduledTotalMinutes || wib.totalMinutes > scheduledTotalMinutes + 59) {
+          return;
+        }
+
+        // Kunci tanggal kirim segera sebelum mengirim agar tidak terpicu ganda
+        updateDb((db) => {
+          if (db.announcementConfig) {
+            db.announcementConfig.lastDailySentDate = wib.dateStr;
+            db.announcementConfig.updatedAt = new Date().toISOString();
+          }
+        });
+
+        for (const groupJid of cfg.targetGroupJids) {
+          const groupMetaDb = dbNow.monitoredGroups?.find(g => g.groupJid === groupJid);
+          let groupName = groupMetaDb?.groupName || 'SUNDA RANTAU JOGJA';
+          let memberCount = groupMetaDb?.memberCount || 0;
+
+          try {
+            const liveMeta = await sock.groupMetadata(groupJid);
+            if (liveMeta?.subject) groupName = liveMeta.subject;
+            if (Array.isArray(liveMeta?.participants)) {
+              memberCount = liveMeta.participants.length;
+            }
+          } catch {}
+
+          await dispatchAnnouncementForGroup(groupJid, groupName, memberCount, 'SCHEDULED');
+          await new Promise(r => setTimeout(r, 1500));
+        }
+      } catch (schedErr) {
+        console.error('[ANNOUNCEMENT-SCHED] Error scheduler:', schedErr.message);
+      }
+    }, 60 * 1000);
+    activeSocketIntervals.push(announcementScheduler);
 
     // =========================================================================
     // FITUR DETEKSI WAKE-FROM-SLEEP: DETEKSI KETIKA LAPTOP BANGUN DARI TIDUR

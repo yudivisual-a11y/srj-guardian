@@ -380,3 +380,106 @@ function runHeuristicIntelligence(text: string, hasMedia?: string): AIAnalysisRe
     rawExplanation: 'Pesan wajar dalam koridor silaturahmi Sunda Rantau Jogja.'
   };
 }
+
+export interface AnnouncementGenerationParams {
+  groupName: string;
+  memberCount: number;
+  triggerType: 'SCHEDULED' | 'MILESTONE';
+  milestoneStep?: number;
+  geminiApiKey?: string;
+}
+
+const FALLBACK_MOTIVATIONS: string[] = [
+  'Merantau bukan tentang siapa yang paling cepat sampai, tapi siapa yang paling tangguh bertahan sambil tetap menjaga tali persaudaraan. Kalau hari ini terasa berat, ingatlah di Jogja ini kita punya keluarga besar untuk saling menguatkan.',
+  'Setiap tetes lelah di perantauan adalah doa yang sedang bertumbuh menjadi jalan kebaikan. Jangan pernah merasa sendirian—bila ada kesulitan pekerjaan, kesehatan, atau sekadar butuh teman cerita, mari saling merangkul.',
+  'Jauh dari kampung halaman memang tidak selalu mudah, tapi kebersamaan kita di tanah rantau adalah kekuatan terbesar. Teruslah melangkah dengan niat baik, jaga kesehatan, dan jangan sungkan saling menolong.',
+  'Sukses di perantauan bukan hanya soal materi, melainkan seberapa bermanfaat kita bagi sesama saudara di tanah rantau. Mari saling menjaga, saling mendoakan, dan menguatkan langkah satu sama lain hari ini.',
+  'Hari yang baik berawal dari hati yang saling peduli. Apapun perjuangan rekan-rekan hari ini—bekerja, kuliah, maupun merintis usaha di Yogyakarta—semoga selalu dimudahkan dan tetap kompak dalam persaudaraan.'
+];
+
+export async function generateAnnouncementMotivationWithGemini(
+  params: AnnouncementGenerationParams
+): Promise<string> {
+  const { groupName, memberCount, triggerType, geminiApiKey } = params;
+  const apiKey = geminiApiKey || process.env.GEMINI_API_KEY;
+
+  const nowWib = new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'full',
+    timeZone: 'Asia/Jakarta'
+  }).format(new Date());
+
+  const contextLabel =
+    triggerType === 'MILESTONE'
+      ? `Pencapaian baru jumlah anggota grup telah menembus ${memberCount} saudara perantau!`
+      : `Pengumuman rutin komunitas (${nowWib}) — Total saat ini terdapat ${memberCount} anggota bergabung.`;
+
+  const headerLine =
+    triggerType === 'MILESTONE'
+      ? `🎉 *KABAR BAHAGIA PAGUYUBAN: ${memberCount} ANGGOTA BERGABUNG!* 🎉`
+      : `📢 *PENGUMUMAN & SAPAAN SEMANGAT PAGUYUBAN SRJ* 📢`;
+
+  let motivationBody = '';
+
+  if (apiKey && apiKey.trim().length > 10) {
+    try {
+      const prompt = `Kamu adalah moderator & penjaga kehangatan komunitas perantau "Paguyuban Sunda Rantau Jogja (SRJ)".
+Tulis pesan motivasi singkat dalam BAHASA INDONESIA yang hangat, tulus, menyentuh hati, membumi, dan TIDAK membosankan untuk dikirim ke grup WhatsApp "${groupName}".
+
+Konteks saat ini: ${contextLabel}
+Prinsip komunitas: "Silih Asah, Silih Asih, Silih Asuh, Nulung ka nu butuh Nalang ka nu Susah".
+
+Aturan penulisan WAJIB:
+1. Gunakan Bahasa Indonesia yang baik, hangat, akrab, dan saling menguatkan (boleh sisipkan sedikit salam Sunda seperti "Sampurasun" di awal atau ungkapan "Silih Asah, Silih Asih, Silih Asuh" secara natural, tapi isi utama harus Bahasa Indonesia yang mudah dipahami semua orang).
+2. Sebutkan secara alami bahwa keluarga besar kita di grup kini sudah berjumlah ${memberCount} anggota perantau yang berjuang bersama di Yogyakarta.
+3. Berikan semangat untuk para perantau (yang sedang bekerja, kuliah, usaha, maupun sedang diuji kesulitan) agar jangan pernah merasa sendirian dan tetap saling menguatkan serta menjaga silaturahmi.
+4. Buat variasi sudut pandang & kata-kata yang segar (jangan klise, maksimal 2-3 paragraf pendek, mudah dibaca di WhatsApp, tanpa janji hadiah atau hal berlebihan).
+5. Keluarkan HANYA teks pesan motivasinya saja (tanpa markdown JSON, tanpa komentar pembuka).`;
+
+      const candidateModels = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-3.5-flash'];
+      for (const model of candidateModels) {
+        try {
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: AbortSignal.timeout(6500),
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: {
+                  temperature: 0.85,
+                  maxOutputTokens: 450
+                }
+              })
+            }
+          );
+
+          if (response.ok) {
+            const data = await response.json();
+            const textOut = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+            if (textOut && textOut.length > 40) {
+              motivationBody = textOut;
+              break;
+            }
+          }
+        } catch {
+          // Try next fallback model
+        }
+      }
+    } catch (err) {
+      console.error('[AI-ANNOUNCE] Gemini API exception:', err);
+    }
+  }
+
+  if (!motivationBody) {
+    const idx = Math.floor(Math.random() * FALLBACK_MOTIVATIONS.length);
+    motivationBody =
+      `Sampurasun dulur-dulur semuanya! 🤝\n\n` +
+      `Saat ini keluarga besar kita di grup *${groupName}* telah mencapai *${memberCount} anggota* perantau yang bersama-sama merajut silaturahmi di Yogyakarta.\n\n` +
+      `💬 *Pesan Penguat Hari Ini*:\n` +
+      `${FALLBACK_MOTIVATIONS[idx]}\n\n` +
+      `✨ _Silih Asah, Silih Asih, Silih Asuh — Nulung ka nu butuh, nalang ka nu susah._`;
+  }
+
+  return `${headerLine}\n_Grup: ${groupName} • ${memberCount} Anggota Aktif_\n\n${motivationBody}`;
+}

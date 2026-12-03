@@ -8,7 +8,9 @@ import {
   WhatsAppConnection, 
   MonitoredGroup, 
   SystemSettings,
-  AdminUser 
+  AdminUser,
+  AnnouncementConfig,
+  AnnouncementLog
 } from '@/types';
 
 const DATA_DIR = path.join(process.cwd(), '.data');
@@ -23,8 +25,23 @@ export interface DatabaseState {
   helpReports: HelpReport[];
   urlScans: UrlScanResult[];
   welcomedMembers?: string[];
+  announcementConfig: AnnouncementConfig;
+  announcementLogs: AnnouncementLog[];
   settings: SystemSettings;
 }
+
+const defaultAnnouncementConfig: AnnouncementConfig = {
+  enabled: true,
+  targetGroupJids: [],
+  scheduleEnabled: true,
+  scheduleFrequency: 'daily',
+  scheduleTimeWib: '07:00',
+  scheduleWeeklyDay: 1,
+  milestoneEnabled: true,
+  milestoneStep: 10,
+  lastAnnouncedCountByGroup: {},
+  updatedAt: new Date().toISOString()
+};
 
 // Clean, authentic initial state with ZERO mock/fake records
 const cleanInitialDatabase: DatabaseState = {
@@ -56,6 +73,8 @@ const cleanInitialDatabase: DatabaseState = {
   helpReports: [],
   urlScans: [],
   welcomedMembers: [],
+  announcementConfig: { ...defaultAnnouncementConfig },
+  announcementLogs: [],
   settings: {
     aiSensitivity: 'balanced',
     geminiApiKey: process.env.GEMINI_API_KEY || '',
@@ -87,7 +106,21 @@ class DatabaseManager {
       this.ensureDataDir();
       if (fs.existsSync(DB_FILE)) {
         const content = fs.readFileSync(DB_FILE, 'utf-8');
-        return JSON.parse(content);
+        const parsed: DatabaseState = JSON.parse(content);
+        if (!parsed.announcementConfig) {
+          const defaultSrjTargets = (parsed.monitoredGroups || [])
+            .filter(g => g.isActive && /srj|sunda|rantau|jogja/i.test(g.groupName))
+            .map(g => g.groupJid);
+          parsed.announcementConfig = {
+            ...defaultAnnouncementConfig,
+            targetGroupJids: defaultSrjTargets,
+            updatedAt: new Date().toISOString()
+          };
+        }
+        if (!Array.isArray(parsed.announcementLogs)) {
+          parsed.announcementLogs = [];
+        }
+        return parsed;
       }
     } catch (err) {
       console.error('[DB] Failed reading db file:', err);
@@ -328,6 +361,50 @@ class DatabaseManager {
     this.state.settings = { ...this.state.settings, ...settings };
     this.save(this.state);
     return this.state.settings;
+  }
+
+  // Announcements & Motivations
+  public getAnnouncementConfig(): AnnouncementConfig {
+    this.state = this.load();
+    return this.state.announcementConfig || { ...defaultAnnouncementConfig };
+  }
+
+  public updateAnnouncementConfig(update: Partial<AnnouncementConfig>): AnnouncementConfig {
+    this.state = this.load();
+    const current = this.state.announcementConfig || { ...defaultAnnouncementConfig };
+    this.state.announcementConfig = {
+      ...current,
+      ...update,
+      updatedAt: new Date().toISOString()
+    };
+    this.save(this.state);
+    return this.state.announcementConfig;
+  }
+
+  public getAnnouncementLogs(): AnnouncementLog[] {
+    this.state = this.load();
+    return this.state.announcementLogs || [];
+  }
+
+  public addAnnouncementLog(log: AnnouncementLog): AnnouncementLog {
+    this.state = this.load();
+    if (!Array.isArray(this.state.announcementLogs)) {
+      this.state.announcementLogs = [];
+    }
+    this.state.announcementLogs.unshift(log);
+    if (this.state.announcementLogs.length > 100) {
+      this.state.announcementLogs = this.state.announcementLogs.slice(0, 100);
+    }
+    this.save(this.state);
+    return log;
+  }
+
+  public clearAnnouncementLogs(): number {
+    this.state = this.load();
+    const count = this.state.announcementLogs?.length || 0;
+    this.state.announcementLogs = [];
+    this.save(this.state);
+    return count;
   }
 }
 

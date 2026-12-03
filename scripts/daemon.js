@@ -87,6 +87,22 @@ function readWaState() {
   return null;
 }
 
+function reportAiOfficeActivity(employeeId, actionTitle, detail, groupName, severity = 'info') {
+  try {
+    fetch('http://127.0.0.1:3000/api/ai-office', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        employeeId,
+        actionTitle,
+        detail: String(detail || actionTitle).slice(0, 220),
+        groupName,
+        severity
+      })
+    }).catch(() => {});
+  } catch (e) {}
+}
+
 let currentSock = null;
 let connectionState = 'DISCONNECTED'; // 'DISCONNECTED' | 'CONNECTING' | 'CONNECTED'
 let reconnectTimer = null;
@@ -1090,6 +1106,13 @@ async function startWhatsAppDaemon(freshPairing = false) {
             }
 
             console.log(`[CALL-GUARD] 🚨 Panggilan terdeteksi dari ${call.from} (PN: ${call.callerPn || '-'}, id: ${call.id}). Menolak otomatis & mengirim peringatan...`);
+            reportAiOfficeActivity(
+              'privacy',
+              'Tolak Panggilan Masuk Otomatis',
+              `Menolak panggilan (${call.callerPn || call.from}) & mengirim peringatan keamanan siber.`,
+              'Jalur Pribadi (Call)',
+              'warning'
+            );
 
             // 1. Tolak panggilan tanpa memblokir pengiriman pesan peringatan (timeout 4 detik)
             const rejectTargets = [...new Set([call.from, call.chatId].filter(Boolean))];
@@ -1226,6 +1249,13 @@ async function startWhatsAppDaemon(freshPairing = false) {
         const lastReplied = recentDmReplies.get(dmKey) || 0;
         if (now - lastReplied > 10 * 1000) {
           recentDmReplies.set(dmKey, now);
+          reportAiOfficeActivity(
+            'privacy',
+            'Balas Otomatis Tameng Japri',
+            `Menolak chat pribadi dari ${senderName} & mengirim pemberitahuan Cyber Security SRJ.`,
+            'Chat Pribadi (DM)',
+            'info'
+          );
 
           const autoReplyDm = `🛡️ *SRJ CYBER GUARDIAN — SISTEM KEAMANAN SIBER* 🛡️\n\n` +
             `Sampurasun Kang/Teh _${senderName}_.\n` +
@@ -1291,8 +1321,22 @@ async function startWhatsAppDaemon(freshPairing = false) {
             if (buffer && buffer.length > 0) {
               if (isViewOnce) {
                 console.log(`[VIEW-ONCE-GUARD] 🔓 Berhasil membuka & mendekripsi foto sekali lihat (${Math.round(buffer.length / 1024)} KB)`);
+                reportAiOfficeActivity(
+                  'scanner',
+                  'Scan Foto Sekali Lihat (View Once)',
+                  `Membuka & memeriksa keamanan foto View Once dari ${senderName} (${Math.round(buffer.length / 1024)} KB).`,
+                  groupJid,
+                  'warning'
+                );
               } else if (isSticker) {
                 console.log(`[STICKER-GUARD] 📦 Berhasil mengunduh stiker (${Math.round(buffer.length / 1024)} KB, ${mediaMimeType})`);
+                reportAiOfficeActivity(
+                  'scanner',
+                  'Scan Stiker WhatsApp (Anti-18+)',
+                  `Memeriksa stiker dari ${senderName} (${Math.round(buffer.length / 1024)} KB) terhadap konten 18+/sara.`,
+                  groupJid,
+                  'info'
+                );
               }
               if (buffer.length < 5 * 1024 * 1024) {
                 mediaBase64 = buffer.toString('base64');
@@ -1684,6 +1728,13 @@ async function startWhatsAppDaemon(freshPairing = false) {
           const fastViolation = isGroup ? inspectFastRules(text) : null;
           if (fastViolation && isGroup) {
             console.log(`[DAEMON-FAST-PATH] ⚡ Pelanggaran instan terdeteksi [${fastViolation.type}] ${isBacklog ? '(OFFLINE CATCH-UP)' : ''} dari ${senderName} di ${groupJid}! Menghapus langsung tanpa jeda...`);
+            reportAiOfficeActivity(
+              'security',
+              `Hapus Pelanggaran Instan (${fastViolation.type})`,
+              `Menghapus pesan pelanggaran dari ${senderName}: "${String(text || '').slice(0, 90)}"`,
+              targetGroup?.name || groupJid,
+              'danger'
+            );
 
             // 1. LANGSUNG HAPUS PESAN DARI WHATSAPP DALAM MILIDETIK
             await sock.sendMessage(groupJid, {

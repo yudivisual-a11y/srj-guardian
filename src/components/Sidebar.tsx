@@ -87,6 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onClose }) => {
       title: 'PUSAT KENDALI',
       items: [
         { href: '/', label: 'Overview HUD', icon: Radio, desc: 'Ringkasan & Radar Real-Time' },
+        { href: '/ai-office', label: 'Markas 3D AI', icon: Cpu, desc: 'Animasi 3D Karyawan AI' },
         { href: '/whatsapp', label: 'WhatsApp Bot', icon: Smartphone, desc: 'Daemon & Manajemen Grup', statusDot: waStatus === 'CONNECTED' },
       ]
     },

@@ -10,7 +10,10 @@ import {
   SystemSettings,
   AdminUser,
   AnnouncementConfig,
-  AnnouncementLog
+  AnnouncementLog,
+  AiEmployeeId,
+  AiEmployeeProfile,
+  AiActivityEvent
 } from '@/types';
 
 const DATA_DIR = path.join(process.cwd(), '.data');
@@ -27,8 +30,85 @@ export interface DatabaseState {
   welcomedMembers?: string[];
   announcementConfig: AnnouncementConfig;
   announcementLogs: AnnouncementLog[];
+  aiEmployees: AiEmployeeProfile[];
+  aiActivityEvents: AiActivityEvent[];
   settings: SystemSettings;
 }
+
+export const defaultAiEmployees: AiEmployeeProfile[] = [
+  {
+    id: 'security',
+    roomNumber: 1,
+    name: 'Kang Raka',
+    role: 'Komandan Siber & Auto-Purge',
+    roomTitle: 'Ruang Security & Hapus Pelanggaran',
+    specialty: 'Hapus chat judol, phishing saldo, malware APK, dan peringatan sanksi <50ms',
+    accentHex: '#ef4444',
+    routeHref: '/security',
+    shirtHex: '#dc2626',
+    hairStyle: 'fade'
+  },
+  {
+    id: 'moderation',
+    roomNumber: 2,
+    name: 'Teh Nisa',
+    role: 'Penjaga Tata Krama & Etika',
+    roomTitle: 'Ruang Moderasi Etika Grup',
+    specialty: 'Jaga tutur kata Sunda, antomaksiat/LC, cegah flexing & provokasi',
+    accentHex: '#06b6d4',
+    routeHref: '/moderation',
+    shirtHex: '#0891b2',
+    hairStyle: 'hijab'
+  },
+  {
+    id: 'scanner',
+    roomNumber: 3,
+    name: 'Kang Deden',
+    role: 'Analis URL, View-Once & Stiker',
+    roomTitle: 'Ruang Scanner Link, Foto & Stiker 18+',
+    specialty: 'Bedah tautan berbahaya, buka foto sekali lihat, hapus stiker 18+',
+    accentHex: '#a855f7',
+    routeHref: '/url-scanner',
+    shirtHex: '#7c3aed',
+    hairStyle: 'spiky'
+  },
+  {
+    id: 'social_care',
+    roomNumber: 4,
+    name: 'Teh Sinta',
+    role: 'Koordinator Silih Asih & Loker',
+    roomTitle: 'Ruang Radar Social Care',
+    specialty: 'Deteksi warga sakit di kos, info loker Jogja & bantuan sosial',
+    accentHex: '#f59e0b',
+    routeHref: '/social-care',
+    shirtHex: '#d97706',
+    hairStyle: 'bun'
+  },
+  {
+    id: 'announcements',
+    roomNumber: 5,
+    name: 'Kang Galih',
+    role: 'Penyiar Motivasi & Rekap Anggota',
+    roomTitle: 'Ruang Pengumuman 22:00 & @semua',
+    specialty: 'Rangkai Pesan Hari Ini via Gemini AI, pantau kelipatan & kirim @semua',
+    accentHex: '#10b981',
+    routeHref: '/announcements',
+    shirtHex: '#059669',
+    hairStyle: 'short'
+  },
+  {
+    id: 'privacy',
+    roomNumber: 6,
+    name: 'Teh Maya',
+    role: 'Pengawal Anti-Telepon & Japri',
+    roomTitle: 'Ruang Tameng Call & Japri',
+    specialty: 'Tolak panggilan suara/video otomatis & kirim auto-reply japri siber',
+    accentHex: '#3b82f6',
+    routeHref: '/whatsapp',
+    shirtHex: '#2563eb',
+    hairStyle: 'bob'
+  }
+];
 
 const defaultAnnouncementConfig: AnnouncementConfig = {
   enabled: true,
@@ -75,6 +155,8 @@ const cleanInitialDatabase: DatabaseState = {
   welcomedMembers: [],
   announcementConfig: { ...defaultAnnouncementConfig },
   announcementLogs: [],
+  aiEmployees: defaultAiEmployees.map(e => ({ ...e })),
+  aiActivityEvents: [],
   settings: {
     aiSensitivity: 'balanced',
     geminiApiKey: process.env.GEMINI_API_KEY || '',
@@ -119,6 +201,12 @@ class DatabaseManager {
         }
         if (!Array.isArray(parsed.announcementLogs)) {
           parsed.announcementLogs = [];
+        }
+        if (!Array.isArray(parsed.aiEmployees) || parsed.aiEmployees.length === 0) {
+          parsed.aiEmployees = defaultAiEmployees.map(e => ({ ...e }));
+        }
+        if (!Array.isArray(parsed.aiActivityEvents)) {
+          parsed.aiActivityEvents = [];
         }
         return parsed;
       }
@@ -405,6 +493,47 @@ class DatabaseManager {
     this.state.announcementLogs = [];
     this.save(this.state);
     return count;
+  }
+
+  // AI Office Employees & Real-Time Activity Telemetry
+  public getAiEmployees(): AiEmployeeProfile[] {
+    this.state = this.load();
+    return this.state.aiEmployees || defaultAiEmployees.map(e => ({ ...e }));
+  }
+
+  public updateAiEmployee(
+    id: AiEmployeeId,
+    update: Partial<Pick<AiEmployeeProfile, 'name' | 'role' | 'roomTitle'>>
+  ): AiEmployeeProfile | null {
+    this.state = this.load();
+    if (!Array.isArray(this.state.aiEmployees) || this.state.aiEmployees.length === 0) {
+      this.state.aiEmployees = defaultAiEmployees.map(e => ({ ...e }));
+    }
+    const target = this.state.aiEmployees.find(e => e.id === id);
+    if (!target) return null;
+    if (typeof update.name === 'string' && update.name.trim()) target.name = update.name.trim();
+    if (typeof update.role === 'string' && update.role.trim()) target.role = update.role.trim();
+    if (typeof update.roomTitle === 'string' && update.roomTitle.trim()) target.roomTitle = update.roomTitle.trim();
+    this.save(this.state);
+    return target;
+  }
+
+  public getAiActivityEvents(): AiActivityEvent[] {
+    this.state = this.load();
+    return this.state.aiActivityEvents || [];
+  }
+
+  public addAiActivityEvent(event: AiActivityEvent): AiActivityEvent {
+    this.state = this.load();
+    if (!Array.isArray(this.state.aiActivityEvents)) {
+      this.state.aiActivityEvents = [];
+    }
+    this.state.aiActivityEvents.unshift(event);
+    if (this.state.aiActivityEvents.length > 100) {
+      this.state.aiActivityEvents = this.state.aiActivityEvents.slice(0, 100);
+    }
+    this.save(this.state);
+    return event;
   }
 }
 

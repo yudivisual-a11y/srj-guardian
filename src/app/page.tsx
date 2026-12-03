@@ -33,6 +33,18 @@ export default function OverviewPage() {
   const [moderations, setModerations] = useState<ModerationLog[]>([]);
   const [helpReports, setHelpReports] = useState<HelpReport[]>([]);
   const [waConn, setWaConn] = useState<WhatsAppConnection | null>(null);
+  const [aiRooms, setAiRooms] = useState<Array<{
+    profile: {
+      id: string;
+      roomNumber: number;
+      name: string;
+      role: string;
+      accentHex: string;
+    };
+    status: 'ACTION' | 'MONITORING' | 'OFFLINE';
+    totalHandled: number;
+    lastEvent: { actionTitle: string } | null;
+  }>>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'ALL' | 'SECURITY' | 'SOCIAL_CARE' | 'MODERATION'>('ALL');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -40,17 +52,19 @@ export default function OverviewPage() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [secRes, modRes, helpRes, waRes] = await Promise.all([
+        const [secRes, modRes, helpRes, waRes, officeRes] = await Promise.all([
           fetch('/api/security').then(r => r.json()).catch(() => ({})),
           fetch('/api/moderation').then(r => r.json()).catch(() => ({})),
           fetch('/api/social-care').then(r => r.json()).catch(() => ({})),
           fetch('/api/whatsapp').then(r => r.json()).catch(() => ({})),
+          fetch('/api/ai-office').then(r => r.json()).catch(() => ({})),
         ]);
 
         if (secRes.data) setIncidents(secRes.data);
         if (modRes.data) setModerations(modRes.data);
         if (helpRes.data) setHelpReports(helpRes.data);
         if (waRes.data) setWaConn(waRes.data);
+        if (officeRes.data?.rooms) setAiRooms(officeRes.data.rooms);
       } catch (e) {
         console.error('Error fetching dashboard data:', e);
       } finally {
@@ -290,6 +304,78 @@ export default function OverviewPage() {
               Mac Caffeinate 24/7
             </span>
           </div>
+        </div>
+      </div>
+
+      {/* Markas 3D Karyawan AI Live Overview Strip */}
+      <div className="cyber-card cyber-card-cyan hud-corner p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-300 shrink-0">
+              <Cpu className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-extrabold text-white tracking-wide">
+                  MARKAS 3D KARYAWAN AI — 6 KAMAR OPERASI
+                </h2>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  {aiRooms.filter(r => r.status === 'ACTION').length} BERAKSI
+                </span>
+              </div>
+              <p className="text-xs text-charcoal-400">
+                Lihat simulasi ruang kerja 3D tiap divisi AI bekerja real-time &amp; ubah nama karyawan kapan saja.
+              </p>
+            </div>
+          </div>
+
+          <Link
+            href="/ai-office"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-charcoal-950 font-bold text-xs transition shrink-0"
+          >
+            <Cpu className="w-4 h-4" />
+            Buka Markas 3D
+            <ChevronRight className="w-4 h-4" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          {aiRooms.map((room) => (
+            <Link
+              key={room.profile.id}
+              href="/ai-office"
+              className="p-2.5 rounded-xl bg-charcoal-950/85 hover:bg-charcoal-900 border border-charcoal-800 hover:border-charcoal-700 transition flex flex-col justify-between gap-2"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span
+                  className="text-[10px] font-bold px-1.5 py-0.5 rounded"
+                  style={{ backgroundColor: `${room.profile.accentHex}22`, color: room.profile.accentHex }}
+                >
+                  0{room.profile.roomNumber}
+                </span>
+                <span
+                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                    room.status === 'ACTION'
+                      ? 'bg-emerald-500/20 text-emerald-300 animate-pulse'
+                      : room.status === 'MONITORING'
+                      ? 'bg-cyan-500/15 text-cyan-300'
+                      : 'bg-charcoal-800 text-charcoal-400'
+                  }`}
+                >
+                  {room.status === 'ACTION' ? 'BERAKSI' : room.status === 'MONITORING' ? 'JAGA' : 'OFF'}
+                </span>
+              </div>
+              <div>
+                <div className="text-xs font-bold text-white truncate">{room.profile.name}</div>
+                <div className="text-[10px] text-charcoal-400 truncate">{room.profile.role}</div>
+              </div>
+              <div className="text-[10px] text-charcoal-300 font-mono truncate">
+                {room.status === 'ACTION' && room.lastEvent
+                  ? `⚡ ${room.lastEvent.actionTitle}`
+                  : `${room.totalHandled} tugas`}
+              </div>
+            </Link>
+          ))}
         </div>
       </div>
 

@@ -186,5 +186,36 @@ export interface AnnouncementLog {
   messageText: string;
 }
 
+export type AiEmployeeId =
+  | 'security'
+  | 'moderation'
+  | 'scanner'
+  | 'social_care'
+  | 'announcements'
+  | 'privacy';
+
+export interface AiEmployeeProfile {
+  id: AiEmployeeId;
+  roomNumber: number;
+  name: string;
+  role: string;
+  roomTitle: string;
+  specialty: string;
+  accentHex: string;
+  routeHref: string;
+  shirtHex: string;
+  hairStyle: 'short' | 'hijab' | 'spiky' | 'bun' | 'fade' | 'bob';
+}
+
+export interface AiActivityEvent {
+  id: string;
+  timestamp: string;
+  employeeId: AiEmployeeId;
+  actionTitle: string;
+  detail: string;
+  groupName?: string;
+  severity?: 'info' | 'warning' | 'danger' | 'success';
+}
+
 
 

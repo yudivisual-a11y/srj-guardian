@@ -986,13 +986,40 @@ async function startWhatsAppDaemon(freshPairing = false) {
     // =========================================================================
     // TAMENG PRIVASI 1: AUTO-REJECT PANGGILAN SUARA / VIDEO (ANTI-STALKER)
     // =========================================================================
+    const processedCallIds = new Set();
     sock.ev.on('call', async (callEvents) => {
       try {
-        for (const call of callEvents) {
-          if (call.status === 'offer') {
-            console.log(`[CALL-GUARD] Panggilan terdeteksi dari ${call.from} (${call.id}). Menolak otomatis demi privasi...`);
-            await sock.rejectCall(call.id, call.from).catch(() => {});
+        for (const call of callEvents || []) {
+          console.log(`[CALL-GUARD-EVENT] status=${call.status} from=${call.from} chatId=${call.chatId} callerPn=${call.callerPn || '-'} id=${call.id} offline=${Boolean(call.offline)}`);
 
+          if (call.status === 'offer' || call.status === 'ringing') {
+            if (!call.id || processedCallIds.has(call.id)) continue;
+            processedCallIds.add(call.id);
+            if (processedCallIds.size > 500) {
+              const firstCall = processedCallIds.values().next().value;
+              processedCallIds.delete(firstCall);
+            }
+
+            const callAgeSec = call.date ? (Date.now() - new Date(call.date).getTime()) / 1000 : 0;
+            if (call.offline && callAgeSec > 120) {
+              console.log(`[CALL-GUARD] Melewati riwayat panggilan lama (${Math.round(callAgeSec)}s lalu).`);
+              continue;
+            }
+
+            console.log(`[CALL-GUARD] 🚨 Panggilan terdeteksi dari ${call.from} (PN: ${call.callerPn || '-'}, id: ${call.id}). Menolak otomatis & mengirim peringatan...`);
+
+            // 1. Tolak panggilan tanpa memblokir pengiriman pesan peringatan (timeout 4 detik)
+            const rejectTargets = [...new Set([call.from, call.chatId].filter(Boolean))];
+            for (const target of rejectTargets) {
+              Promise.race([
+                sock.rejectCall(call.id, target),
+                new Promise((_, rej) => setTimeout(() => rej(new Error('rejectCall timeout 4s')), 4000))
+              ])
+                .then(() => console.log(`[CALL-GUARD] ✅ Panggilan ${call.id} berhasil ditolak via ${target}`))
+                .catch(e => console.warn(`[CALL-GUARD] rejectCall (${target}) info:`, e.message));
+            }
+
+            // 2. Langsung kirim pesan peringatan otomatis ke penelpon
             const rejectNotice = `🛡️ *SRJ CYBER GUARDIAN — SISTEM KEAMANAN SIBER* 🛡️\n\n` +
               `⚠️ *PANGGILAN DITOLAK OTOMATIS*\n\n` +
               `Nomor ini dikelola langsung oleh *Cyber Security Paguyuban Sunda Rantau Jogja (SRJ)*.\n` +
@@ -1000,7 +1027,18 @@ async function startWhatsAppDaemon(freshPairing = false) {
               `• Semua riwayat panggilan masuk dicatat oleh sistem keamanan siber.\n\n` +
               `_Untuk keperluan paguyuban, silakan hubungi nomor resmi Pengurus SRJ._`;
 
-            await sock.sendMessage(call.from, { text: rejectNotice }).catch(() => {});
+            const notifyTargets = [...new Set([call.callerPn, call.chatId, call.from].filter(Boolean))];
+            let noticeSent = false;
+            for (const dest of notifyTargets) {
+              if (noticeSent) break;
+              try {
+                await sock.sendMessage(dest, { text: rejectNotice });
+                noticeSent = true;
+                console.log(`[CALL-GUARD] ✅ Peringatan panggilan ditolak terkirim ke ${dest}`);
+              } catch (sendErr) {
+                console.warn(`[CALL-GUARD] Gagal kirim peringatan ke ${dest}:`, sendErr.message);
+              }
+            }
           }
         }
       } catch (callErr) {
@@ -1036,13 +1074,18 @@ async function startWhatsAppDaemon(freshPairing = false) {
         ? Number(rawTs.low ?? rawTs.toNumber?.() ?? Math.floor(Date.now() / 1000))
         : Number(rawTs || Math.floor(Date.now() / 1000));
       const ageSeconds = (Date.now() / 1000) - timestampSec;
-
-      // ANTI-SPAM CHAT LAMA: Hanya proses pesan REAL-TIME (maksimal berumur 2 menit / 120 detik)
-      // Untuk batch 'append', izinkan HANYA jika pesan masuk setelah bot hidup (pesan live) & belum lewat 2 menit
-      if (ageSeconds > 120) return { actionTaken: false };
-      if (isBacklog && timestampSec < daemonBootSec - 15) return { actionTaken: false };
-
       const isGroup = remoteJid.endsWith('@g.us');
+
+      // ANTI-SPAM CHAT LAMA:
+      // - Untuk GRUP: hanya proses pesan real-time <= 120 detik (dan abaikan 'append' sebelum bot menyala)
+      // - Untuk JAPRI (DM): balas semua chat pribadi <= 120 detik meskipun sempat tertahan saat restart
+      if (ageSeconds > 120) {
+        if (!isGroup) {
+          console.log(`[PRIVACY-GUARD-SKIP] Melewati japri lama dari ${remoteJid} (umur: ${Math.round(ageSeconds)}s)`);
+        }
+        return { actionTaken: false };
+      }
+      if (isGroup && isBacklog && timestampSec < daemonBootSec - 15) return { actionTaken: false };
       const groupJid = remoteJid;
       const senderJid = msg.key.participant || remoteJid;
       const senderName = msg.pushName || 'Warga Rantau';
@@ -1952,12 +1995,17 @@ async function startWhatsAppDaemon(freshPairing = false) {
         let freshCount = 0;
         let skippedOld = 0;
         for (const msg of m.messages || []) {
+          const remote = msg.key?.remoteJid || '';
+          const isGrp = remote.endsWith('@g.us');
           const rawTs = msg.messageTimestamp;
           const ts = (typeof rawTs === 'object' && rawTs !== null)
             ? Number(rawTs.low ?? rawTs.toNumber?.() ?? Math.floor(Date.now() / 1000))
             : Number(rawTs || Math.floor(Date.now() / 1000));
           const age = (Date.now() / 1000) - ts;
-          if (age > 120 || (isAppend && ts < daemonBootSec - 15)) {
+
+          // Chat lama >120s dilewati; untuk grup 'append' sebelum bot hidup juga dilewati agar tidak spam.
+          // Untuk japri (DM) baru <=120s tetap diproses agar auto-responder tidak terlewat!
+          if (age > 120 || (isGrp && isAppend && ts < daemonBootSec - 15)) {
             skippedOld++;
             continue;
           }

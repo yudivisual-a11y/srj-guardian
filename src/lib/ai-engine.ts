@@ -432,7 +432,7 @@ Aturan penulisan WAJIB:
 1. Gunakan Bahasa Indonesia yang baik, hangat, akrab, dan saling menguatkan (boleh sisipkan sedikit salam Sunda seperti "Sampurasun" di awal atau ungkapan "Silih Asah, Silih Asih, Silih Asuh" secara natural, tapi isi utama harus Bahasa Indonesia yang mudah dipahami semua orang).
 2. Sebutkan secara alami bahwa keluarga besar kita di grup kini sudah berjumlah ${memberCount} anggota perantau yang berjuang bersama di Yogyakarta.
 3. Berikan semangat untuk para perantau (yang sedang bekerja, kuliah, usaha, maupun sedang diuji kesulitan) agar jangan pernah merasa sendirian dan tetap saling menguatkan serta menjaga silaturahmi.
-4. Buat variasi sudut pandang & kata-kata yang segar (jangan klise, maksimal 2-3 paragraf pendek, mudah dibaca di WhatsApp, tanpa janji hadiah atau hal berlebihan).
+4. Buat variasi sudut pandang & kata-kata yang segar (jangan klise, maksimal 2-3 paragraf pendek, mudah dibaca di WhatsApp, tanpa janji hadiah atau hal berlebihan). Gunakan subjudul *"Pesan Hari Ini"* (jangan menulis "Pesan Penguat Hari Ini").
 5. Keluarkan HANYA teks pesan motivasinya saja (tanpa markdown JSON, tanpa komentar pembuka).`;
 
       const candidateModels = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-3.5-flash'];
@@ -476,7 +476,7 @@ Aturan penulisan WAJIB:
     motivationBody =
       `Sampurasun dulur-dulur semuanya! 🤝\n\n` +
       `Saat ini keluarga besar kita di grup *${groupName}* telah mencapai *${memberCount} anggota* perantau yang bersama-sama merajut silaturahmi di Yogyakarta.\n\n` +
-      `💬 *Pesan Penguat Hari Ini*:\n` +
+      `💬 *Pesan Hari Ini*:\n` +
       `${FALLBACK_MOTIVATIONS[idx]}\n\n` +
       `✨ _Silih Asah, Silih Asih, Silih Asuh — Nulung ka nu butuh, nalang ka nu susah._`;
   }

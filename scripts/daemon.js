@@ -677,7 +677,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
               targetGroupJids: defaultTargets,
               scheduleEnabled: true,
               scheduleFrequency: 'daily',
-              scheduleTimeWib: '07:00',
+              scheduleTimeWib: '22:00',
               scheduleWeeklyDay: 1,
               milestoneEnabled: true,
               milestoneStep: 10,
@@ -997,7 +997,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
           return;
         }
 
-        const [schedH, schedM] = (cfg.scheduleTimeWib || '07:00').split(':').map(Number);
+        const [schedH, schedM] = (cfg.scheduleTimeWib || '22:00').split(':').map(Number);
         const scheduledTotalMinutes = (schedH * 60) + schedM;
 
         // Kirim jika waktu WIB saat ini berada dalam rentang [jam jadwal, jam jadwal + 59 menit]

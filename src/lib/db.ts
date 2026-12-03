@@ -35,7 +35,7 @@ const defaultAnnouncementConfig: AnnouncementConfig = {
   targetGroupJids: [],
   scheduleEnabled: true,
   scheduleFrequency: 'daily',
-  scheduleTimeWib: '07:00',
+  scheduleTimeWib: '22:00',
   scheduleWeeklyDay: 1,
   milestoneEnabled: true,
   milestoneStep: 10,

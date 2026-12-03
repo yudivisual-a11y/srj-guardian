@@ -92,6 +92,14 @@ let connectionState = 'DISCONNECTED'; // 'DISCONNECTED' | 'CONNECTING' | 'CONNEC
 let reconnectTimer = null;
 let currentPairingCode = null;
 let triggerSyncGroups = null;
+let activeSocketIntervals = [];
+
+function clearSocketIntervals() {
+  for (const id of activeSocketIntervals) {
+    try { clearInterval(id); } catch (e) {}
+  }
+  activeSocketIntervals = [];
+}
 
 // =========================================================================
 // PENGECEKAN JARINGAN & REKONEKSI TUNGGAL (ZERO-RACE CONNECTION MANAGER)
@@ -331,7 +339,8 @@ async function startWhatsAppDaemon(freshPairing = false) {
     reconnectTimer = null;
   }
 
-  // Jika socket sebelumnya masih ada, bersihkan total
+  // Bersihkan seluruh interval dan socket lama agar tidak menumpuk saat rekoneksi
+  clearSocketIntervals();
   if (currentSock) {
     try {
       currentSock.ev?.removeAllListeners();
@@ -356,8 +365,31 @@ async function startWhatsAppDaemon(freshPairing = false) {
       DisconnectReason, 
       Browsers,
       downloadMediaMessage,
-      normalizeMessageContent
+      normalizeMessageContent,
+      fetchLatestWaWebVersion,
+      fetchLatestBaileysVersion
     } = await import('@whiskeysockets/baileys');
+
+    let waVersion = [2, 3000, 1057137051];
+    try {
+      if (typeof fetchLatestWaWebVersion === 'function') {
+        const res = await Promise.race([
+          fetchLatestWaWebVersion({}),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))
+        ]);
+        if (Array.isArray(res?.version) && res.version.length === 3) {
+          waVersion = res.version;
+        }
+      } else if (typeof fetchLatestBaileysVersion === 'function') {
+        const res = await fetchLatestBaileysVersion();
+        if (Array.isArray(res?.version) && res.version.length === 3) {
+          waVersion = res.version;
+        }
+      }
+      console.log(`[DAEMON-VERSION] Menggunakan versi WhatsApp Web terbaru: ${waVersion.join('.')}`);
+    } catch (verErr) {
+      console.warn(`[DAEMON-VERSION] Gagal cek versi terbaru, memakai fallback ${waVersion.join('.')}: ${verErr.message}`);
+    }
 
     if (freshPairing && fs.existsSync(AUTH_FOLDER)) {
       console.log('[DAEMON] Membersihkan sesi lama untuk memulai pairing baru...');
@@ -371,6 +403,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_FOLDER);
 
     const sock = makeWASocket({
+      version: waVersion,
       auth: state,
       printQRInTerminal: false,
       browser: Browsers ? Browsers.macOS('Desktop') : ['Mac OS', 'Chrome', '14.4.1'],
@@ -392,6 +425,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
         }
       } catch (e) {}
     }, 15000);
+    activeSocketIntervals.push(networkKeepaliveInterval);
 
     sock.ev.on('creds.update', saveCreds);
 
@@ -514,7 +548,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
 
       if (connection === 'close') {
         connectionState = 'DISCONNECTED';
-        clearInterval(networkKeepaliveInterval);
+        clearSocketIntervals();
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
         console.log(`[DAEMON] Connection closed (${statusCode}). Reconnecting: ${shouldReconnect}`);
@@ -709,6 +743,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
         }
       } catch (e) {}
     }, 10 * 60 * 1000);
+    activeSocketIntervals.push(periodicGroupSync);
 
     // =========================================================================
     // FITUR DETEKSI WAKE-FROM-SLEEP: DETEKSI KETIKA LAPTOP BANGUN DARI TIDUR
@@ -739,6 +774,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
         }, 2500);
       }
     }, 3000);
+    activeSocketIntervals.push(sleepDetector);
 
     // =========================================================================
     // TAMENG PRIVASI 1: AUTO-REJECT PANGGILAN SUARA / VIDEO (ANTI-STALKER)
@@ -787,10 +823,12 @@ async function startWhatsAppDaemon(freshPairing = false) {
         processedMessageIds.delete(first);
       }
 
-      // Filter usia pesan (hanya proses pesan maksimal 48 jam terakhir sesuai batas hapus admin WhatsApp)
+      // ANTI-SPAM CHAT LAMA: Hanya proses pesan REAL-TIME (maksimal berumur 2 menit / 120 detik)
+      // Chat yang sudah lama tidak terbaca saat bot mati/offline DIABAIKAN total agar tidak spam grup
+      if (isBacklog) return { actionTaken: false };
       const timestampSec = Number(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
-      const ageHours = (Date.now() / 1000 - timestampSec) / 3600;
-      if (ageHours > 48) return;
+      const ageSeconds = (Date.now() / 1000) - timestampSec;
+      if (ageSeconds > 120) return { actionTaken: false };
 
       const isGroup = remoteJid.endsWith('@g.us');
       const groupJid = remoteJid;
@@ -1666,52 +1704,31 @@ async function startWhatsAppDaemon(freshPairing = false) {
       }
     }
 
-    // 1. Inbound Messages Listener (baik 'notify' pesan langsung maupun 'append' pesan offline)
+    // 1. Inbound Messages Listener (HANYA pesan real-time 'notify'; abaikan pesan lama/unread 'append' agar tidak spam)
     sock.ev.on('messages.upsert', async (m) => {
       try {
-        const isBacklog = m.type === 'append';
-        if (isBacklog && m.messages?.length > 0) {
-          console.log(`[DAEMON-CATCHUP] 📥 Menerima ${m.messages.length} pesan offline backlog (upsert append)...`);
+        if (m.type !== 'notify') {
+          if (m.messages?.length > 0) {
+            console.log(`[DAEMON-SKIP-OLD] ⏭️ Melewati ${m.messages.length} chat lama/offline (type: ${m.type}) agar tidak spam grup.`);
+          }
+          return;
         }
         for (const msg of m.messages || []) {
-          await handleOneMessage(msg, isBacklog);
+          await handleOneMessage(msg, false);
         }
       } catch (err) {
         console.error('[DAEMON] Error message upsert handling:', err.message);
       }
     });
 
-    // 2. Offline / Messaging History Sync Listener (saat baru tersambung kembali setelah offline/sleep)
-    sock.ev.on('messaging-history.set', async ({ messages, isLatest }) => {
+    // 2. Offline / Messaging History Sync Listener — Lewati chat lama yang belum terbaca agar tidak menjadi spam saat baru hidup
+    sock.ev.on('messaging-history.set', async ({ messages }) => {
       try {
         if (messages && messages.length > 0) {
-          const offlineThreshold = getOfflineThresholdSec();
-          const offlineSinceDate = new Date(offlineThreshold * 1000).toLocaleString('id-ID');
-          console.log(`[DAEMON-CATCHUP] 📥 Sinkronisasi riwayat pesan diterima (${messages.length} pesan). Memfilter pesan sejak ${offlineSinceDate}...`);
-
-          const backlogMessages = messages.filter(m => {
-            const ts = Number(m.messageTimestamp) || 0;
-            return ts >= offlineThreshold;
-          });
-
-          if (backlogMessages.length > 0) {
-            console.log(`[DAEMON-CATCHUP] 🔍 Ditemukan ${backlogMessages.length} pesan masuk selama bot offline. Memulai pemindaian keamanan & moderasi...`);
-            let scannedCount = 0;
-            let actionCount = 0;
-
-            for (const msg of backlogMessages) {
-              scannedCount++;
-              const res = await handleOneMessage(msg, true);
-              if (res?.actionTaken) actionCount++;
-            }
-
-            console.log(`[DAEMON-CATCHUP] ✅ Pemindaian riwayat offline selesai! (${scannedCount} dipindai, ${actionCount} tindakan keamanan diambil)`);
-          } else {
-            console.log('[DAEMON-CATCHUP] ✅ Tidak ada pesan baru selama periode offline.');
-          }
+          console.log(`[DAEMON-SKIP-OLD] ⏭️ Sinkronisasi riwayat lama (${messages.length} pesan) dilewati otomatis agar tidak memicu spam di grup.`);
         }
       } catch (err) {
-        console.error('[DAEMON-CATCHUP] Error processing history set:', err.message);
+        console.error('[DAEMON-SKIP-OLD] Error skipping history set:', err.message);
       }
     });
 
@@ -1740,6 +1757,7 @@ setInterval(async () => {
       scheduleReconnect(2000, 'Watchdog mendeteksi koneksi terputus');
     } else if (connectionState === 'CONNECTED' && !isSocketAlive && !reconnectTimer) {
       console.log('[NETWORK-WATCHDOG] ⚠️ Socket terputus tanpa event close. Memulihkan koneksi...');
+      clearSocketIntervals();
       connectionState = 'DISCONNECTED';
       scheduleReconnect(2000, 'Socket terputus diam-diam');
     }

@@ -94,6 +94,7 @@ let currentPairingCode = null;
 let triggerSyncGroups = null;
 let triggerDispatchAnnouncements = null;
 let activeSocketIntervals = [];
+const daemonBootSec = Math.floor(Date.now() / 1000);
 
 function clearSocketIntervals() {
   for (const id of activeSocketIntervals) {
@@ -1029,12 +1030,17 @@ async function startWhatsAppDaemon(freshPairing = false) {
         processedMessageIds.delete(first);
       }
 
-      // ANTI-SPAM CHAT LAMA: Hanya proses pesan REAL-TIME (maksimal berumur 2 menit / 120 detik)
-      // Chat yang sudah lama tidak terbaca saat bot mati/offline DIABAIKAN total agar tidak spam grup
-      if (isBacklog) return { actionTaken: false };
-      const timestampSec = Number(msg.messageTimestamp) || Math.floor(Date.now() / 1000);
+      // Parse timestamp secara aman (termasuk protobuf Long { low, high })
+      const rawTs = msg.messageTimestamp;
+      const timestampSec = (typeof rawTs === 'object' && rawTs !== null)
+        ? Number(rawTs.low ?? rawTs.toNumber?.() ?? Math.floor(Date.now() / 1000))
+        : Number(rawTs || Math.floor(Date.now() / 1000));
       const ageSeconds = (Date.now() / 1000) - timestampSec;
+
+      // ANTI-SPAM CHAT LAMA: Hanya proses pesan REAL-TIME (maksimal berumur 2 menit / 120 detik)
+      // Untuk batch 'append', izinkan HANYA jika pesan masuk setelah bot hidup (pesan live) & belum lewat 2 menit
       if (ageSeconds > 120) return { actionTaken: false };
+      if (isBacklog && timestampSec < daemonBootSec - 15) return { actionTaken: false };
 
       const isGroup = remoteJid.endsWith('@g.us');
       const groupJid = remoteJid;
@@ -1042,14 +1048,28 @@ async function startWhatsAppDaemon(freshPairing = false) {
       const senderName = msg.pushName || 'Warga Rantau';
 
       // =========================================================================
-      // EKSTRAKSI PESAN & UNPACK FOTO SEKALI LIHAT (VIEW ONCE)
+      // EKSTRAKSI PESAN & UNPACK DISAPPEARING / VIEW ONCE (NORMALIZED)
       // =========================================================================
-      const rawContent = msg.message;
-      const viewOnceMsg = rawContent?.viewOnceMessage?.message || 
-                           rawContent?.viewOnceMessageV2?.message || 
-                           rawContent?.viewOnceMessageV2Extension?.message ||
-                           rawContent?.ephemeralMessage?.message?.viewOnceMessage?.message ||
-                           rawContent?.ephemeralMessage?.message?.viewOnceMessageV2?.message;
+      const normalized = typeof normalizeMessageContent === 'function'
+        ? (normalizeMessageContent(msg.message) || msg.message)
+        : msg.message;
+      const rawContent = normalized || msg.message;
+
+      // Abaikan paket sistem internal WhatsApp (protocolMessage, reactionMessage, key distribution)
+      if (
+        rawContent?.protocolMessage ||
+        rawContent?.senderKeyDistributionMessage ||
+        rawContent?.reactionMessage ||
+        rawContent?.pollUpdateMessage
+      ) {
+        return { actionTaken: false };
+      }
+
+      const viewOnceMsg = msg.message?.viewOnceMessage?.message || 
+                           msg.message?.viewOnceMessageV2?.message || 
+                           msg.message?.viewOnceMessageV2Extension?.message ||
+                           msg.message?.ephemeralMessage?.message?.viewOnceMessage?.message ||
+                           msg.message?.ephemeralMessage?.message?.viewOnceMessageV2?.message;
 
       const innerMsg = viewOnceMsg || rawContent;
       const isViewOnce = Boolean(viewOnceMsg);
@@ -1063,9 +1083,59 @@ async function startWhatsAppDaemon(freshPairing = false) {
         innerMsg?.extendedTextMessage?.text || 
         imageMsg?.caption || 
         videoMsg?.caption || 
+        innerMsg?.documentWithCaptionMessage?.message?.documentMessage?.caption ||
+        innerMsg?.documentMessage?.fileName ||
         '';
 
-      // Jika tidak ada teks DAN bukan berkas gambar/video/stiker, lewati
+      // =========================================================================
+      // TAMENG PRIVASI 2: AUTO-RESPONDER JAPRI & BLOKIR PELACAKAN PRIBADI
+      // Jalankan SEBELUM filter media agar DM berupa file/dokumen/VN/pesan sementara tetap dibalas!
+      // =========================================================================
+      if (!isGroup) {
+        console.log(`[PRIVACY-GUARD] Pesan japri masuk dari ${senderJid} (${senderName}): ${(text || '[Media/File/Pesan Pribadi]').slice(0, 45)}...`);
+
+        // Cooldown singkat (10 detik) per nomor agar responsif saat dites namun tetap aman dari flooding
+        const now = Date.now();
+        const dmKey = senderJid.split('@')[0] || senderJid;
+        const lastReplied = recentDmReplies.get(dmKey) || 0;
+        if (now - lastReplied > 10 * 1000) {
+          recentDmReplies.set(dmKey, now);
+
+          const autoReplyDm = `🛡️ *SRJ CYBER GUARDIAN — SISTEM KEAMANAN SIBER* 🛡️\n\n` +
+            `Sampurasun Kang/Teh _${senderName}_.\n` +
+            `Nomor ini dikelola langsung oleh *Cyber Security Paguyuban Sunda Rantau Jogja (SRJ)*.\n\n` +
+            `📌 *Pemberitahuan Keamanan Siber*:\n` +
+            `1. Akun ini dioperasikan langsung oleh Cyber Security SRJ, bukan nomor pribadi.\n` +
+            `2. Sistem *TIDAK MEMBUKA LINK / FILE* apa pun yang dikirim melalui jalur pribadi demi keamanan siber.\n` +
+            `3. Nomor ini tidak melayani obrolan pribadi (japri) maupun panggilan telepon.\n\n` +
+            `_Untuk urusan paguyuban, silakan berinteraksi di dalam grup resmi atau hubungi kontak Pengurus Paguyuban Sunda Rantau Jogja._`;
+
+          const replyTargets = [groupJid, msg.key?.remoteJidAlt].filter(Boolean);
+          let sent = false;
+          for (const target of replyTargets) {
+            if (sent) break;
+            console.log(`[PRIVACY-GUARD] Mengirim auto-reply japri ke ${target}...`);
+            try {
+              await sock.sendMessage(target, { text: autoReplyDm }, { quoted: msg });
+              sent = true;
+              console.log(`[PRIVACY-GUARD] ✅ Berhasil kirim auto-reply japri ke ${target}`);
+            } catch (e1) {
+              try {
+                await sock.sendMessage(target, { text: autoReplyDm });
+                sent = true;
+                console.log(`[PRIVACY-GUARD] ✅ Berhasil kirim auto-reply japri (tanpa quote) ke ${target}`);
+              } catch (e2) {
+                console.error(`[PRIVACY-GUARD] Gagal kirim auto-reply japri ke ${target}:`, e2.message);
+              }
+            }
+          }
+        } else {
+          console.log(`[PRIVACY-GUARD] Pesan japri dari ${senderJid} diabaikan (cooldown aktif).`);
+        }
+        return { actionTaken: true }; // Hentikan di sini, jangan teruskan pesan japri ke pipeline moderasi grup
+      }
+
+      // Jika di grup tidak ada teks DAN bukan berkas gambar/video/stiker, lewati
       if (!text.trim() && !imageMsg && !videoMsg && !stickerMsg) return;
 
       // Download buffer media jika pesan berupa gambar / video / view once / stiker (DENGAN TIMEOUT AMAN 4s)
@@ -1074,7 +1144,7 @@ async function startWhatsAppDaemon(freshPairing = false) {
       if (imageMsg || videoMsg || stickerMsg) {
         // HANYA unduh jika ini Foto Sekali Lihat (View Once), Stiker, ATAU pesan langsung (live)
         // Backlog media lama saat offline diabaikan agar soket tidak beku
-        if (isViewOnce || isSticker || !isBacklog) {
+        if (isViewOnce || isSticker || !isBacklog || ageSeconds <= 60) {
           try {
             mediaMimeType = stickerMsg?.mimetype || imageMsg?.mimetype || videoMsg?.mimetype || (stickerMsg ? 'image/webp' : (imageMsg ? 'image/jpeg' : 'video/mp4'));
             if (isViewOnce) {
@@ -1106,42 +1176,6 @@ async function startWhatsAppDaemon(freshPairing = false) {
             console.warn('[MEDIA-INSPECT] Skip unduh media:', mediaErr.message);
           }
         }
-      }
-
-      if (isBacklog) {
-        console.log(`[DAEMON-CATCHUP] 🔍 Memindai pesan tertinggal (${groupJid}) dari ${senderName}: "${(text || (isSticker ? '[STIKER]' : (isViewOnce ? '[VIEW ONCE]' : '[MEDIA]'))).slice(0, 35)}..."`);
-      }
-
-      // =========================================================================
-      // TAMENG PRIVASI 2: AUTO-RESPONDER JAPRI & BLOKIR PELACAKAN PRIBADI
-      // =========================================================================
-      if (!isGroup) {
-        if (isBacklog) return; // Jangan spam japri lama
-        console.log(`[PRIVACY-GUARD] Pesan japri masuk dari ${senderJid} (${senderName}): ${text.slice(0, 35)}...`);
-
-        // Cooldown singkat (10 detik) per nomor agar responsif saat dites namun tetap aman dari flooding
-        const now = Date.now();
-        const lastReplied = recentDmReplies.get(senderJid) || 0;
-        if (now - lastReplied > 10 * 1000) {
-          recentDmReplies.set(senderJid, now);
-
-          const autoReplyDm = `🛡️ *SRJ CYBER GUARDIAN — SISTEM KEAMANAN SIBER* 🛡️\n\n` +
-            `Sampurasun Kang/Teh ${senderName}.\n` +
-            `Nomor ini dikelola langsung oleh *Cyber Security Paguyuban Sunda Rantau Jogja (SRJ)*.\n\n` +
-            `📌 *Pemberitahuan Keamanan Siber*:\n` +
-            `1. Akun ini dioperasikan langsung oleh Cyber Security SRJ, bukan nomor pribadi.\n` +
-            `2. Sistem *TIDAK MEMBUKA LINK / FILE* apa pun yang dikirim melalui jalur pribadi demi keamanan siber.\n` +
-            `3. Nomor ini tidak melayani obrolan pribadi (japri) maupun panggilan telepon.\n\n` +
-            `_Untuk urusan paguyuban, silakan berinteraksi di dalam grup resmi atau hubungi kontak Pengurus Paguyuban Sunda Rantau Jogja._`;
-
-          console.log(`[PRIVACY-GUARD] Mengirim auto-reply japri ke ${groupJid}...`);
-          await sock.sendMessage(groupJid, { text: autoReplyDm }, { quoted: msg })
-            .then(() => console.log(`[PRIVACY-GUARD] Berhasil kirim auto-reply ke ${groupJid}`))
-            .catch(e => console.error('[PRIVACY-GUARD] Gagal kirim auto-reply japri:', e.message));
-        } else {
-          console.log(`[PRIVACY-GUARD] Pesan japri dari ${senderJid} diabaikan (cooldown aktif).`);
-        }
-        return; // Hentikan di sini, jangan teruskan pesan japri ke pipeline moderasi grup
       }
 
           // =========================================================================
@@ -1910,17 +1944,28 @@ async function startWhatsAppDaemon(freshPairing = false) {
       }
     }
 
-    // 1. Inbound Messages Listener (HANYA pesan real-time 'notify'; abaikan pesan lama/unread 'append' agar tidak spam)
+    // 1. Inbound Messages Listener (filter pesan lama berdasarkan timestamp di handleOneMessage,
+    // sehingga pesan live yang tiba dalam batch 'append' atau pesan sementara/japri tetap terjawab!)
     sock.ev.on('messages.upsert', async (m) => {
       try {
-        if (m.type !== 'notify') {
-          if (m.messages?.length > 0) {
-            console.log(`[DAEMON-SKIP-OLD] ⏭️ Melewati ${m.messages.length} chat lama/offline (type: ${m.type}) agar tidak spam grup.`);
-          }
-          return;
-        }
+        const isAppend = m.type !== 'notify';
+        let freshCount = 0;
+        let skippedOld = 0;
         for (const msg of m.messages || []) {
-          await handleOneMessage(msg, false);
+          const rawTs = msg.messageTimestamp;
+          const ts = (typeof rawTs === 'object' && rawTs !== null)
+            ? Number(rawTs.low ?? rawTs.toNumber?.() ?? Math.floor(Date.now() / 1000))
+            : Number(rawTs || Math.floor(Date.now() / 1000));
+          const age = (Date.now() / 1000) - ts;
+          if (age > 120 || (isAppend && ts < daemonBootSec - 15)) {
+            skippedOld++;
+            continue;
+          }
+          freshCount++;
+          await handleOneMessage(msg, isAppend);
+        }
+        if (isAppend && skippedOld > 0) {
+          console.log(`[DAEMON-SKIP-OLD] ⏭️ Melewati ${skippedOld} chat lama/offline (type: ${m.type}) agar tidak spam grup (diproses live: ${freshCount}).`);
         }
       } catch (err) {
         console.error('[DAEMON] Error message upsert handling:', err.message);

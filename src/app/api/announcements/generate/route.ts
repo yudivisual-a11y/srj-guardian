@@ -14,11 +14,14 @@ export async function POST(req: Request) {
     } = body || {};
 
     const settings = db.getSettings();
+    const recentMessages = db.getAnnouncementLogs().slice(0, 12).map((l) => l.messageText);
+
     const messageText = await generateAnnouncementMotivationWithGemini({
       groupName,
       memberCount: Number(memberCount) || 0,
       triggerType: triggerType === 'MILESTONE' ? 'MILESTONE' : 'SCHEDULED',
-      geminiApiKey: settings?.geminiApiKey
+      geminiApiKey: settings?.geminiApiKey,
+      recentMessages
     });
 
     let log = null;

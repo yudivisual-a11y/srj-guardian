@@ -134,8 +134,8 @@ export async function analyzeContentWithGemini(
         });
       }
 
-      // Model candidates with fallback
-      const candidateModels = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+      // Model candidates with fallback (prioritize active gemini-3.5-flash-lite)
+      const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
       let candidateText = '';
 
       for (const model of candidateModels) {
@@ -387,20 +387,44 @@ export interface AnnouncementGenerationParams {
   triggerType: 'SCHEDULED' | 'MILESTONE';
   milestoneStep?: number;
   geminiApiKey?: string;
+  recentMessages?: string[];
 }
+
+const MOTIVATION_THEMES: string[] = [
+  'ketangguhan perantau menghadapi lelah sepulang kerja atau kuliah di malam hari',
+  'rindu keluarga di lembur Jawa Barat / Banten yang diubah menjadi doa dan semangat berjuang',
+  'pentingnya menjaga kesehatan fisik dan istirahat yang cukup bagi anak rantau di Jogja',
+  'solidaritas tanpa pamrih: satu sakit semua peduli, saling merangkul di tanah perantauan',
+  'rasa syukur atas langkah-langkah kecil dan rezeki halal yang didapat hari ini',
+  'menjaga kerukunan, etika bertutur kata, dan kehormatan nama baik orang Sunda di Yogyakarta',
+  'optimisme menatap hari esok walau hari ini terasa berat atau penuh tantangan',
+  'semangat bagi perantau yang sedang merintis usaha, mencari kerja, atau berjuang di kampus',
+  'nilai silaturahmi sebagai harta paling berharga ketika jauh dari sanak saudara',
+  'pesan penenang hati sebelum istirahat malam agar esok bangun dengan tenaga baru'
+];
 
 const FALLBACK_MOTIVATIONS: string[] = [
   'Merantau bukan tentang siapa yang paling cepat sampai, tapi siapa yang paling tangguh bertahan sambil tetap menjaga tali persaudaraan. Kalau hari ini terasa berat, ingatlah di Jogja ini kita punya keluarga besar untuk saling menguatkan.',
   'Setiap tetes lelah di perantauan adalah doa yang sedang bertumbuh menjadi jalan kebaikan. Jangan pernah merasa sendirian—bila ada kesulitan pekerjaan, kesehatan, atau sekadar butuh teman cerita, mari saling merangkul.',
   'Jauh dari kampung halaman memang tidak selalu mudah, tapi kebersamaan kita di tanah rantau adalah kekuatan terbesar. Teruslah melangkah dengan niat baik, jaga kesehatan, dan jangan sungkan saling menolong.',
-  'Sukses di perantauan bukan hanya soal materi, melainkan seberapa bermanfaat kita bagi sesama saudara di tanah rantau. Mari saling menjaga, saling mendoakan, dan menguatkan langkah satu sama lain hari ini.',
-  'Hari yang baik berawal dari hati yang saling peduli. Apapun perjuangan rekan-rekan hari ini—bekerja, kuliah, maupun merintis usaha di Yogyakarta—semoga selalu dimudahkan dan tetap kompak dalam persaudaraan.'
+  'Sukses di perantauan bukan hanya soal materi, melainkan seberapa bermanfaat kita bagi sesama saudara di tanah rantau. Mari saling menjaga, saling mendoakan, dan menguatkan langkah satu sama lain.',
+  'Hari yang baik berawal dari hati yang saling peduli. Apapun perjuangan rekan-rekan hari ini—bekerja, kuliah, maupun merintis usaha di Yogyakarta—semoga selalu dimudahkan dan tetap kompak dalam persaudaraan.',
+  'Saat malam tiba dan lelah mulai terasa, ingatlah ada keluarga besar yang mendoakan dari rumah di kampung halaman. Istirahatlah dengan tenang, lepaskan penat hari ini, dan sambut esok dengan hati yang lapang.',
+  'Di kota pelajar dan budaya ini kita dipertemukan bukan secara kebetulan, melainkan untuk saling menguatkan sebagai saudara seperjuangan. Jangan ragu menyapa dan saling membantu antaranggota grup.',
+  'Rezeki bisa dicari di mana saja, tetapi saudara yang tulus saling peduli di perantauan adalah anugerah yang wajib kita jaga bersama. Tetap semangat menebar kebaikan sekecil apa pun.',
+  'Tidak apa-apa jika langkah hari ini terasa pelan; yang penting jangan pernah berhenti melangkah dan jangan memutus silaturahmi. Di SRJ, tidak ada perantau yang dibiarkan berjalan sendirian.',
+  'Jaga kesehatan badan dan ketenangan pikiran di tengah padatnya aktivitas di Jogja. Makan tepat waktu, cukup istirahat malam ini, dan ingat bahwa masih banyak saudara di sini yang siap membantu saat dibutuhkan.',
+  'Perbedaan usia, profesi, dan daerah asal di Jawa Barat maupun Banten justru menyatukan kita dalam satu atap persaudaraan di Yogyakarta. Mari terus rawat kehangatan dan saling menopang.',
+  'Setiap ujian di tanah rantau sedang membentuk kita menjadi pribadi yang lebih matang dan kuat. Terus berdoa, ikhtiar dengan jujur, dan percayalah pertolongan selalu datang melalui jalan yang tak terduga.',
+  'Jangan membandingkan perjalanan hidup kita dengan orang lain, karena setiap orang punya waktunya masing-masing. Fokuslah berbuat baik hari ini dan saling menyemangati sesama warga perantau.',
+  'Lelah hari ini adalah bukti bahwa kita sedang berjuang untuk masa depan dan membahagiakan keluarga di kampung halaman. Semoga setiap usaha rekan-rekan berbuah berkah berlipat ganda.',
+  'Di balik senyum dan canda tawa grup ini, semoga selalu tumbuh rasa aman, nyaman, dan saling menjaga kehormatan bersama. Selamat beristirahat bagi yang baru selesai beraktivitas dan tetap semangat bagi yang masih berjuang malam ini.'
 ];
 
 export async function generateAnnouncementMotivationWithGemini(
   params: AnnouncementGenerationParams
 ): Promise<string> {
-  const { groupName, memberCount, triggerType, geminiApiKey } = params;
+  const { groupName, memberCount, triggerType, geminiApiKey, recentMessages = [] } = params;
   const apiKey = geminiApiKey || process.env.GEMINI_API_KEY;
 
   const nowWib = new Intl.DateTimeFormat('id-ID', {
@@ -418,24 +442,33 @@ export async function generateAnnouncementMotivationWithGemini(
       ? `🎉 *KABAR BAHAGIA PAGUYUBAN: ${memberCount} ANGGOTA BERGABUNG!* 🎉`
       : `📢 *PENGUMUMAN & SAPAAN SEMANGAT PAGUYUBAN SRJ* 📢`;
 
+  const chosenTheme = MOTIVATION_THEMES[Math.floor(Math.random() * MOTIVATION_THEMES.length)];
+  const recentSnippets = recentMessages
+    .slice(0, 6)
+    .map((m, i) => `${i + 1}. "${m.replace(/\s+/g, ' ').slice(0, 180)}"`)
+    .join('\n');
+
   let motivationBody = '';
 
   if (apiKey && apiKey.trim().length > 10) {
     try {
       const prompt = `Kamu adalah moderator & penjaga kehangatan komunitas perantau "Paguyuban Sunda Rantau Jogja (SRJ)".
-Tulis pesan motivasi singkat dalam BAHASA INDONESIA yang hangat, tulus, menyentuh hati, membumi, dan TIDAK membosankan untuk dikirim ke grup WhatsApp "${groupName}".
+Tulis pesan motivasi singkat dalam BAHASA INDONESIA yang hangat, tulus, menyentuh hati, membumi, dan UNIK untuk dikirim ke grup WhatsApp "${groupName}".
 
 Konteks saat ini: ${contextLabel}
+Tema khusus kali ini (WAJIB dijadikan fokus utama): ${chosenTheme}.
 Prinsip komunitas: "Silih Asah, Silih Asih, Silih Asuh, Nulung ka nu butuh Nalang ka nu Susah".
+Seed keunikan: ${Date.now()}-${Math.floor(Math.random() * 10000)}
 
+${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang kalimat, metafora, maupun gaya pembukaan dari pengumuman sebelumnya ini:\n${recentSnippets}\n` : ''}
 Aturan penulisan WAJIB:
-1. Gunakan Bahasa Indonesia yang baik, hangat, akrab, dan saling menguatkan (boleh sisipkan sedikit salam Sunda seperti "Sampurasun" di awal atau ungkapan "Silih Asah, Silih Asih, Silih Asuh" secara natural, tapi isi utama harus Bahasa Indonesia yang mudah dipahami semua orang).
-2. Sebutkan secara alami bahwa keluarga besar kita di grup kini sudah berjumlah ${memberCount} anggota perantau yang berjuang bersama di Yogyakarta.
-3. Berikan semangat untuk para perantau (yang sedang bekerja, kuliah, usaha, maupun sedang diuji kesulitan) agar jangan pernah merasa sendirian dan tetap saling menguatkan serta menjaga silaturahmi.
-4. Buat variasi sudut pandang & kata-kata yang segar (jangan klise, maksimal 2-3 paragraf pendek, mudah dibaca di WhatsApp, tanpa janji hadiah atau hal berlebihan). Gunakan subjudul *"Pesan Hari Ini"* (jangan menulis "Pesan Penguat Hari Ini").
-5. Keluarkan HANYA teks pesan motivasinya saja (tanpa markdown JSON, tanpa komentar pembuka).`;
+1. Gunakan Bahasa Indonesia yang baik, hangat, akrab, dan saling menguatkan (boleh sisipkan sedikit salam Sunda seperti "Sampurasun" atau ungkapan "Silih Asah, Silih Asih, Silih Asuh" secara natural, tapi isi utama harus Bahasa Indonesia yang mudah dipahami semua orang).
+2. Sebutkan secara alami bahwa keluarga besar kita di grup "${groupName}" kini berjumlah ${memberCount} anggota perantau di Yogyakarta.
+3. Berikan semangat yang segar, tulus, dan berbeda dari biasanya sesuai tema khusus di atas.
+4. Sertakan tepat subjudul "💬 *Pesan Hari Ini*:" sebelum paragraf motivasi (JANGAN pernah menulis "Pesan Penguat Hari Ini").
+5. Panjang maksimal 2-3 paragraf pendek agar nyaman dibaca di WhatsApp. Keluarkan HANYA teks pesannya saja (tanpa header judul besar di atas, tanpa footer @semua, tanpa markdown JSON).`;
 
-      const candidateModels = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-3.5-flash'];
+      const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
       for (const model of candidateModels) {
         try {
           const response = await fetch(
@@ -443,12 +476,12 @@ Aturan penulisan WAJIB:
             {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              signal: AbortSignal.timeout(6500),
+              signal: AbortSignal.timeout(22000),
               body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }] }],
+                contents: [{ role: 'user', parts: [{ text: prompt }] }],
                 generationConfig: {
-                  temperature: 0.85,
-                  maxOutputTokens: 450
+                  temperature: 0.95,
+                  maxOutputTokens: 500
                 }
               })
             }
@@ -458,7 +491,11 @@ Aturan penulisan WAJIB:
             const data = await response.json();
             const textOut = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
             if (textOut && textOut.length > 40) {
-              motivationBody = textOut;
+              // Pastikan tidak ada label lama 'Pesan Penguat Hari Ini'
+              motivationBody = textOut.replace(/Pesan Penguat Hari Ini/gi, 'Pesan Hari Ini');
+              if (!/Pesan Hari Ini/i.test(motivationBody)) {
+                motivationBody = `💬 *Pesan Hari Ini*:\n${motivationBody}`;
+              }
               break;
             }
           }
@@ -472,12 +509,26 @@ Aturan penulisan WAJIB:
   }
 
   if (!motivationBody) {
-    const idx = Math.floor(Math.random() * FALLBACK_MOTIVATIONS.length);
+    // Pilih motivasi cadangan yang BELUM pernah muncul pada pengumuman terakhir
+    const unusedPool = FALLBACK_MOTIVATIONS.filter(
+      (q) => !recentMessages.some((prev) => prev.includes(q.slice(0, 45)))
+    );
+    const pool = unusedPool.length > 0 ? unusedPool : FALLBACK_MOTIVATIONS;
+    const chosenQuote = pool[Math.floor(Math.random() * pool.length)];
+
+    const greetings = [
+      'Sampurasun dulur-dulur semuanya! 🤝',
+      'Halo rekan-rekan seperjuangan di tanah rantau! 🙏',
+      'Salam hangat untuk seluruh keluarga besar perantau di Yogyakarta! ✨',
+      'Sugeng wengi & salam silaturahmi kanggo sadayana! 🤝'
+    ];
+    const intro = greetings[Math.floor(Math.random() * greetings.length)];
+
     motivationBody =
-      `Sampurasun dulur-dulur semuanya! 🤝\n\n` +
+      `${intro}\n\n` +
       `Saat ini keluarga besar kita di grup *${groupName}* telah mencapai *${memberCount} anggota* perantau yang bersama-sama merajut silaturahmi di Yogyakarta.\n\n` +
       `💬 *Pesan Hari Ini*:\n` +
-      `${FALLBACK_MOTIVATIONS[idx]}\n\n` +
+      `${chosenQuote}\n\n` +
       `✨ _Silih Asah, Silih Asih, Silih Asuh — Nulung ka nu butuh, nalang ka nu susah._`;
   }
 

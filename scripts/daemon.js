@@ -417,6 +417,75 @@ async function startWhatsAppDaemon(freshPairing = false) {
 
     currentSock = sock;
 
+    // Pastikan antrean offline selesai terkuras sehingga pesan/panggilan real-time langsung mengalir
+    let offlineBatchDone = false;
+    let offlineBatchDoneAt = 0;
+    let offlineDrainInterval = null;
+    let lastInboundStanzaAt = Date.now();
+    let lastOfflineBatchSentAt = 0;
+
+    const markInboundStanza = () => {
+      lastInboundStanzaAt = Date.now();
+    };
+    sock.ws.on('CB:message', (node) => {
+      markInboundStanza();
+      const from = node?.attrs?.from || '';
+      if (from && !from.endsWith('@g.us') && !from.includes('broadcast') && !from.endsWith('@newsletter')) {
+        console.log('[RAW-WS-DM]', JSON.stringify({ from, participant: node?.attrs?.participant, type: node?.attrs?.type, offline: node?.attrs?.offline, t: node?.attrs?.t, id: node?.attrs?.id }));
+      }
+    });
+    sock.ws.on('CB:notification', markInboundStanza);
+    sock.ws.on('CB:receipt', markInboundStanza);
+    sock.ws.on('CB:call', (node) => {
+      markInboundStanza();
+      console.log('[RAW-WS-CALL]', JSON.stringify(node?.attrs), 'children:', JSON.stringify((node?.content || []).map(c => ({ tag: c?.tag, attrs: c?.attrs }))));
+    });
+
+    sock.ws.on('CB:ib,,offline_preview', (node) => {
+      offlineBatchDone = false;
+      lastOfflineBatchSentAt = Date.now();
+      console.log('[RAW-WS-OFFLINE-PREVIEW]', JSON.stringify(node));
+      if (offlineDrainInterval) clearInterval(offlineDrainInterval);
+      offlineDrainInterval = setInterval(async () => {
+        if (offlineBatchDone) {
+          clearInterval(offlineDrainInterval);
+          offlineDrainInterval = null;
+          return;
+        }
+        const isAlive = (sock?.ws?.isOpen || sock?.ws?.socket?.readyState === 1);
+        if (!isAlive) return;
+        const nowMs = Date.now();
+        if (nowMs - lastInboundStanzaAt >= 1200 && nowMs - lastOfflineBatchSentAt >= 2000) {
+          lastOfflineBatchSentAt = nowMs;
+          console.log('[DAEMON-OFFLINE-DRAIN] Menguras sisa antrean offline (offline_batch count=1000)...');
+          await sock.sendNode({
+            tag: 'ib',
+            attrs: {},
+            content: [{ tag: 'offline_batch', attrs: { count: '1000' } }]
+          }).catch(e => console.warn('[DAEMON-OFFLINE-DRAIN] Error sendNode:', e.message));
+        }
+      }, 1500);
+      activeSocketIntervals.push(offlineDrainInterval);
+    });
+
+    sock.ws.on('CB:ib,,offline', (node) => {
+      offlineBatchDone = true;
+      offlineBatchDoneAt = Date.now();
+      if (offlineDrainInterval) {
+        clearInterval(offlineDrainInterval);
+        offlineDrainInterval = null;
+      }
+      console.log('[RAW-WS-OFFLINE-DONE] ✅ Seluruh antrean offline selesai terkuras! Mode real-time penuh aktif:', JSON.stringify(node));
+    });
+
+    // Jika dalam 10 detik setelah terhubung tidak ada offline_preview, aktifkan mode real-time langsung
+    setTimeout(() => {
+      if (!offlineDrainInterval && !offlineBatchDone && connectionState === 'CONNECTED') {
+        offlineBatchDone = true;
+        offlineBatchDoneAt = Date.now();
+      }
+    }, 10000);
+
     // Active Network Keepalive Heartbeat: Jaga WiFi Mac & Socket tetap bangun 24 jam nonstop
     const networkKeepaliveInterval = setInterval(() => {
       try {
@@ -794,6 +863,20 @@ async function startWhatsAppDaemon(freshPairing = false) {
 
     sock.ev.on('group-participants.update', async (ev) => {
       try {
+        if (!offlineBatchDone || (Date.now() - offlineBatchDoneAt < 5000)) {
+          // Saat menguras antrean offline lama, tandai saja anggota tanpa mengirim sapaan spam
+          if (ev.action === 'add' && Array.isArray(ev.participants)) {
+            updateDb((db) => {
+              if (!Array.isArray(db.welcomedMembers)) db.welcomedMembers = [];
+              for (const p of ev.participants) {
+                const rawP = typeof p === 'string' ? p : (p?.id || p?.jid || '');
+                const num = rawP.replace(/[^0-9]/g, '');
+                if (num && !db.welcomedMembers.includes(num)) db.welcomedMembers.push(num);
+              }
+            });
+          }
+          return;
+        }
         console.log(`[DAEMON-EVENT] group-participants.update: ${ev.id} (${ev.action})`);
         await syncGroups(true);
 
@@ -1057,8 +1140,8 @@ async function startWhatsAppDaemon(freshPairing = false) {
         if (!msg || !msg.message || msg.key?.fromMe) return;
 
         const remoteJid = msg.key?.remoteJid || '';
-        // 1. FILTER INSTAN: Abaikan siaran status WhatsApp (status@broadcast) untuk menghemat RAM & CPU
-        if (remoteJid === 'status@broadcast' || remoteJid.includes('broadcast')) return;
+        // 1. FILTER INSTAN: Abaikan siaran status WhatsApp (status@broadcast) dan Saluran (@newsletter)
+        if (remoteJid === 'status@broadcast' || remoteJid.includes('broadcast') || remoteJid.endsWith('@newsletter')) return;
 
       const msgId = msg.key?.id;
       if (!msgId || processedMessageIds.has(msgId)) return;

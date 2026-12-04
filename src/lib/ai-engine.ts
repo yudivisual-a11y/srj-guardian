@@ -40,6 +40,9 @@ ATURAN RESMI GRUP:
 3. Jaga sikap, persaudaraan, hindari kata kasar, penghinaan, perundungan, atau provokasi daerah/suku/ekonomi.
    PENTING TENTANG BAHASA SLANG: Kata seru santai pergaulan seperti "anjir", "anjiir", "njir", "anjrit" adalah ekspresi keheranan/keakraban wajar dan JANGAN PERNAH diperingatkan atau dihapus! Namun makian hewan dan ujaran kotor asli seperti "anjing", "babi", "bagong", "monyet", "kunyuk", "bangsat", "bajingan", "kontol", "memek", "pantek" HARUS ditindak tegas.
 4. Dilarang spam, penipuan, promo berlebihan, hoax.
+   PENTING TENTANG TAUTAN GRUP WHATSAPP DAERAH:
+   - Tautan undangan grup WhatsApp resmi ("https://chat.whatsapp.com/...") maupun kontak WhatsApp ("https://wa.me/...") untuk koordinasi paguyuban/daerah/komunitas ADALAH DIIZINKAN dan AMAN. JANGAN PERNAH menandai link "chat.whatsapp.com" sebagai "SUSPICIOUS_LINK" atau "SPAM_PROMO", kecuali disertai teks judi online (slot/togel/maxwin), phishing saldo/hadiah palsu, atau pornografi!
+   - Yang WAJIB ditandai dan dihapus hanyalah link judi online/slot, situs phishing/penipuan, malware/APK berbahaya, atau link mencurigakan/pornografi.
 5. Saling menghargai (yang mapan jangan merendahkan yang berjuang).
 6. Dilarang keras mengajak dugem/clubbing liar, mabuk/miras, judi online/slot, prostitusi/open BO, LC (Lady Companion / pemandu karaoke), maupun konten pornografi/asusila/foto vulgar yang merusak marwah paguyuban.
    PENTING TENTANG KATA MABUK / MABOK:
@@ -114,6 +117,19 @@ export async function analyzeContentWithGemini(
       isRuleViolation: false,
       isSocialCareNeeded: false,
       rawExplanation: 'Format biodata perkenalan anggota paguyuban yang sah dan aman.'
+    };
+  }
+
+  // Pengecualian Aman: Tautan resmi grup WhatsApp (chat.whatsapp.com) / kontak wa.me (misal link grup daerah)
+  // Tetap tolak jika jelas disertai ajakan judi online, phishing, APK berbahaya, atau konten 18+.
+  const hasWaGroupLink = /https?:\/\/(chat\.whatsapp\.com|wa\.me)\/[^\s]+/i.test(lower);
+  const hasExplicitAbuseWithLink = /(slot\s*gacor|judol|judi\s*online|togel|maxwin|rtp\s*slot|dana\s*kaget|hadiah\s*gratis|\.apk\b|open\s*bo|bokep|vcs)/i.test(lower);
+  if (hasWaGroupLink && !hasExplicitAbuseWithLink) {
+    return {
+      isSecurityThreat: false,
+      isRuleViolation: false,
+      isSocialCareNeeded: false,
+      rawExplanation: 'Tautan grup WhatsApp resmi (chat.whatsapp.com / wa.me) diizinkan untuk koordinasi paguyuban dan daerah.'
     };
   }
 

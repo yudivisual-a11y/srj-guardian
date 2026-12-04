@@ -53,7 +53,7 @@ const PHISHING_KEYWORDS = [
   'rtp-live', 'depo-pulsa', 'link-gacor', 'pragmatic'
 ];
 const SHORTENER_DOMAINS = ['bit.ly', 'tinyurl.com', 't.co', 's.id', 'cutt.ly', 'is.gd', 'shorturl.at', 'rb.gy'];
-const TRUSTED_DOMAINS = ['sundarantaujogja.id', 'jogjakota.go.id', 'jogjaprov.go.id', 'ugm.ac.id', 'uny.ac.id', 'uii.ac.id', 'kompas.com', 'detik.com', 'tempo.co', 'google.com', 'youtube.com', 'wikipedia.org'];
+const TRUSTED_DOMAINS = ['sundarantaujogja.id', 'jogjakota.go.id', 'jogjaprov.go.id', 'ugm.ac.id', 'uny.ac.id', 'uii.ac.id', 'kompas.com', 'detik.com', 'tempo.co', 'google.com', 'youtube.com', 'wikipedia.org', 'chat.whatsapp.com', 'wa.me', 'whatsapp.com'];
 
 export async function scanUrl(rawUrl: string, apiKey?: string): Promise<UrlScanResult> {
   let parsedUrl: URL;

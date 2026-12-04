@@ -596,6 +596,9 @@ export interface GroupChatReplyParams {
   botName?: string;
   geminiApiKey?: string;
   recentBotReplies?: string[];
+  quotedText?: string;
+  recentGroupHistory?: string[];
+  recentViolationSummary?: string;
 }
 
 const CHAT_QUOTE_POOL: string[] = [
@@ -622,7 +625,10 @@ export async function generateGroupChatReplyWithGemini(
     userPrompt,
     botName = 'Teh Rini (AI SRJ)',
     geminiApiKey,
-    recentBotReplies = []
+    recentBotReplies = [],
+    quotedText = '',
+    recentGroupHistory = [],
+    recentViolationSummary = ''
   } = params;
 
   const apiKey = geminiApiKey || process.env.GEMINI_API_KEY;
@@ -648,25 +654,40 @@ export async function generateGroupChatReplyWithGemini(
     .map((m, i) => `${i + 1}. "${m.replace(/\s+/g, ' ').slice(0, 140)}"`)
     .join('\n');
 
+  const historyBlock = recentGroupHistory.length > 0
+    ? `ALUR CHAT GRUP TERAKHIR (urutan lama -> terbaru):\n${recentGroupHistory.slice(-8).join('\n')}\n`
+    : '';
+  const quotedBlock = quotedText
+    ? `PESAN YANG DI-REPLY LANGSUNG OLEH ${senderName}:\n"${quotedText.slice(0, 220)}"\n`
+    : '';
+  const violationBlock = recentViolationSummary
+    ? `CATATAN PELANGGARAN TERBARU DI GRUP (15 menit terakhir):\n${recentViolationSummary}\n`
+    : '';
+
   if (apiKey && apiKey.trim().length > 10) {
     try {
       const prompt = `Kamu adalah teman ngobrol yang cerdas, hangat, nyambung, dan membumi di grup WhatsApp "${groupName}" (komunitas perantau Sunda di Yogyakarta).
-Pesan dari ${senderName}:
+Pesan terbaru dari ${senderName}:
 "${cleanPrompt}"
 
-${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang gaya pembukaan, pola kalimat, atau kata-kata yang mirip dengan balasan sebelumnya ini:\n${recentSnippets}\n` : ''}
+${quotedBlock}${historyBlock}${violationBlock}${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang gaya pembukaan, pola kalimat, atau kata-kata yang mirip dengan balasan sebelumnya ini:\n${recentSnippets}\n` : ''}
 ATURAN WAJIB:
-1. BAHASA: ${isSundanese ? 'Anggota memakai Bahasa Sunda — WAJIB balas 100% memakai Bahasa Sunda sehari-hari yang natural dan akrab!' : 'Anggota memakai Bahasa Indonesia — WAJIB balas 100% memakai Bahasa Indonesia sehari-hari yang natural dan akrab! JANGAN campur kata Sunda seperti "Sampurasun", "akang", "baraya", atau "dulur" kecuali mereka yang pakai duluan.'}
-2. DILARANG KERAS MEMAKAI ISTILAH TEKNOLOGI & KOMPUTER:
+1. PAHAMI ALUR CHAT & KONTEKS (SANGAT PENTING):
+   - Baca teliti "PESAN YANG DI-REPLY", "ALUR CHAT GRUP TERAKHIR", dan "CATATAN PELANGGARAN TERBARU DI GRUP".
+   - Jika ${senderName} atau anggota baru saja ditegur/dihapus pesannya karena melanggar aturan grup lalu mereka bilang "maaf", "sorry", "khilaf", "hapunten", dll., TERIMA maafnya dengan baik tapi TETAP ingatkan dengan sopan agar tidak diulang lagi (contoh: "Iya dimaafin kok 🙏 Lain kali jangan diulang lagi ya, yuk sama-sama jaga kenyamanan grup 😊"). JANGAN PERNAH bingung atau tanya "kenapa minta maaf?"!
+2. BAHASA: ${isSundanese ? 'Anggota memakai Bahasa Sunda — WAJIB balas 100% memakai Bahasa Sunda sehari-hari yang natural dan akrab!' : 'Anggota memakai Bahasa Indonesia — WAJIB balas 100% memakai Bahasa Indonesia sehari-hari yang natural dan akrab! JANGAN campur kata Sunda seperti "Sampurasun", "akang", "baraya", atau "dulur" kecuali mereka yang pakai duluan.'}
+3. WAJIB EMOTIKON SESUAI KONTEKS:
+   - Setiap balasan chat WAJIB menyertakan 1 sampai 3 emotikon yang cocok dengan suasana (contoh: senyum ramah 😊😄, maaf/bijak 🙏🤝, sedih/empati saat curhat 😢🤗, lucu 😅😂, semangat 💪✨).
+4. DILARANG KERAS MEMAKAI ISTILAH TEKNOLOGI & KOMPUTER:
    - JANGAN PERNAH memakai istilah IT/komputer seperti: "sistem", "server", "file", "folder", "backup", "recovery", "bug", "error", "debugging", "deploy", "update", "wifi", "sinyal", "jaringan", "coding", "restart", "database", "virus".
-3. GAYA CHAT CERDAS & NYAMBUNG:
+5. GAYA CHAT CERDAS & NYAMBUNG:
    - Balas LANGSUNG seperti teman manusia ngobrol santai di WhatsApp, tanpa basa-basi kaku ("Siap dilaksanakan...", "Berikut kata-kata spesial...", dll).
    - ${isAskingQuotes
      ? `Karena anggota minta kata-kata/motivasi, buatkan 1 rangkaian kata-kata yang SEGAR, menyentuh atau jenaka, dan UNIK menggunakan perumpamaan kehidupan nyata sehari-hari (sudut pandang: ${chosenAngle}).`
-     : 'INI OBROLAN / PERTANYAAN BIASA (BUKAN MINTA KATA-KATA): JANGAN pakai perumpamaan, kiasan puitis, atau kata-kata mutiara! Jawab to the point, santai, cerdas, logis, dan nyambung sesuai topik yang ditanyakan (1-3 kalimat saja).'}
-4. JANGAN menulis judul header lagi di jawabanmu (header ditambahkan sistem).
-5. DILARANG berkata kasar, SARA, judi, atau konten tidak senonoh.
-6. Keluarkan HANYA teks isi chat balasan.`;
+     : 'INI OBROLAN / PERTANYAAN BIASA (BUKAN MINTA KATA-KATA): JANGAN pakai perumpamaan, kiasan puitis, atau kata-kata mutiara! Jawab to the point, santai, cerdas, logis, dan nyambung sesuai alur chat (1-3 kalimat saja).'}
+6. JANGAN menulis judul header lagi di jawabanmu (header ditambahkan sistem).
+7. DILARANG berkata kasar, SARA, judi, atau konten tidak senonoh.
+8. Keluarkan HANYA teks isi chat balasan.`;
 
       const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
       for (const model of candidateModels) {

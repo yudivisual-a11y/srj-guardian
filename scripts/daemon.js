@@ -1809,6 +1809,15 @@ async function startWhatsAppDaemon(freshPairing = false) {
               mentions: [senderJid]
             }).catch(e => console.error('[DAEMON-WARN-FAST] Gagal kirim peringatan:', e.message));
 
+            groupHistory.unshift({
+              messageId: `bot-warn-${Date.now()}`,
+              senderJid: 'bot',
+              senderName: 'CYBER SECURITY SRJ (Bot)',
+              text: `[BOT MENGHAPUS PESAN PELANGGARAN ${fastViolation.type} dari ${senderName}]: ${warningText.slice(0, 140)}`,
+              timestamp: Date.now()
+            });
+            if (groupHistory.length > 25) groupHistory.pop();
+
             // 3. JAPRI ADMIN RESMI
             const currentDb = readDb();
             const adminPhone = currentDb?.settings?.primaryAdminPhone?.replace(/[^0-9]/g, '');
@@ -1870,6 +1879,20 @@ async function startWhatsAppDaemon(freshPairing = false) {
                 .replace(/@(?:syber|cyber|bot)\b/gi, '')
                 .trim();
 
+              const quotedMsgObj = msgContext?.quotedMessage;
+              const quotedText = (
+                quotedMsgObj?.conversation ||
+                quotedMsgObj?.extendedTextMessage?.text ||
+                quotedMsgObj?.imageMessage?.caption ||
+                quotedMsgObj?.videoMessage?.caption ||
+                ''
+              ).slice(0, 260);
+
+              const recentGroupHistory = groupHistory
+                .slice(1, 9)
+                .reverse()
+                .map((h) => `${h.senderName}: ${String(h.text || '').replace(/\s+/g, ' ').slice(0, 130)}`);
+
               console.log(`[CHAT-BUDDY] 💬 Mention/balasan ke bot terdeteksi dari ${senderName} di "${targetGroup?.name || groupJid}": "${cleanedPrompt || '[sapaan]'}"`);
 
               void (async () => {
@@ -1882,7 +1905,9 @@ async function startWhatsAppDaemon(freshPairing = false) {
                       senderJid,
                       groupJid,
                       groupName: targetGroup?.name || 'SUNDA RANTAU JOGJA',
-                      userPrompt: cleanedPrompt || 'Sapa aku dengan ramah'
+                      userPrompt: cleanedPrompt || 'Sapa aku dengan ramah',
+                      quotedText,
+                      recentGroupHistory
                     })
                   });
                   const chatJson = await chatRes.json();
@@ -1892,6 +1917,14 @@ async function startWhatsAppDaemon(freshPairing = false) {
                       text: replyText,
                       mentions: [senderJid]
                     }, { quoted: msg });
+                    groupHistory.unshift({
+                      messageId: `bot-chat-${Date.now()}`,
+                      senderJid: 'bot',
+                      senderName: 'CYBER SECURITY SRJ (Bot)',
+                      text: replyText.slice(0, 160),
+                      timestamp: Date.now()
+                    });
+                    if (groupHistory.length > 25) groupHistory.pop();
                     console.log(`[CHAT-BUDDY] ✅ Balasan AI terkirim ke ${senderName} di "${targetGroup?.name || groupJid}"`);
                   }
                 } catch (chatErr) {
@@ -2096,6 +2129,17 @@ async function startWhatsAppDaemon(freshPairing = false) {
                 text: securityWarningText,
                 mentions: [senderJid]
               }).catch(e => console.error('Gagal kirim peringatan keamanan ke grup:', e.message));
+
+              const gHist = recentGroupMessages.get(groupJid) || [];
+              gHist.unshift({
+                messageId: `bot-sec-${Date.now()}`,
+                senderJid: 'bot',
+                senderName: 'CYBER SECURITY SRJ (Bot)',
+                text: `[BOT MENGHAPUS PESAN PELANGGARAN dari ${senderName}]: ${securityWarningText.slice(0, 140)}`,
+                timestamp: Date.now()
+              });
+              if (gHist.length > 25) gHist.pop();
+              recentGroupMessages.set(groupJid, gHist);
 
             } else if (result.moderationLog) {
               const rule = result.moderationLog.ruleViolation;

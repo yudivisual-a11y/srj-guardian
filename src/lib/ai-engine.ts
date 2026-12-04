@@ -626,8 +626,10 @@ export async function generateGroupChatReplyWithGemini(
   } = params;
 
   const apiKey = geminiApiKey || process.env.GEMINI_API_KEY;
-  const cleanPrompt = (userPrompt || '').trim() || 'Sapa aku dengan ramah';
+  const cleanPrompt = (userPrompt || '').trim() || 'Halo';
   const isAskingQuotes = /(kata[\s-]*kata|quotes?|motivasi|pantun|semangat|bijak|nasihat|galau|bucin|lucu)/i.test(cleanPrompt);
+  const isSundanese = /\b(kumaha|damang|naon|atuh|urang|abdi|kuring|maneh|sadayana|wilujeng|hatur|nuhun|ayeuna|dupi|cik|muhun|teu|henteu|nya|mah|teh|sunda|basa sunda|lembur|baraya|hirup|ulahloba|ulahlali|tong)\b/i.test(cleanPrompt);
+  const headerTitle = '🛡️ *CYBER SECURITY SRJ* 🛡️';
 
   const recentSnippets = recentBotReplies
     .slice(0, 8)
@@ -636,17 +638,19 @@ export async function generateGroupChatReplyWithGemini(
 
   if (apiKey && apiKey.trim().length > 10) {
     try {
-      const prompt = `Kamu adalah ${botName}, asisten AI ramah dan cerdas milik komunitas "Paguyuban Sunda Rantau Jogja (SRJ)" di grup WhatsApp "${groupName}".
-Anggota bernama "${senderName}" baru saja me-mention kamu di grup dengan pesan:
+      const prompt = `Kamu membalas pesan chat WhatsApp di grup "${groupName}" atas nama *CYBER SECURITY SRJ*.
+Pesan dari ${senderName}:
 "${cleanPrompt}"
 
-${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang kalimat, kutipan, atau kata-kata yang sama dengan balasanmu sebelumnya ini:\n${recentSnippets}\n` : ''}
-Aturan balasan WAJIB:
-1. Jawab langsung dengan NYAMBUNG, hangat, akrab, sopan, dan seru sesuai topik pesan "${senderName}". Boleh pakai sapaan akrab Sunda-Indonesia seperti "Sampurasun Kang/Teh ${senderName}", "Siap!", dll.
-2. ${isAskingQuotes ? 'Karena anggota meminta kata-kata / motivasi / pantun / quotes, berikan 1 rangkaian KATA-KATA BARU YANG SEGAR, UNIK, dan BEDA dari sebelumnya (bisa bijak, menyentuh hati perantau Jogja, atau sedikit humor hangat).' : 'Jawab pertanyaan atau obrolannya secara langsung, jelas, dan membantu (tidak ngelantur).'}
-3. Panjang singkat padat nyaman dibaca di WhatsApp (1-3 paragraf pendek / maksimal ~65 kata).
-4. JANGAN pernah berkata kasar, menghina, menyinggung SARA, atau membahas judi/pornografi.
-5. Keluarkan HANYA teks balasan chat saja tanpa format JSON.`;
+${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang kutipan/kalimat yang sama dengan balasan sebelumnya ini:\n${recentSnippets}\n` : ''}
+ATURAN WAJIB:
+1. BAHASA: ${isSundanese ? 'Anggota memakai Bahasa Sunda — WAJIB balas 100% memakai Bahasa Sunda yang natural dan santai!' : 'Anggota memakai Bahasa Indonesia — WAJIB balas 100% memakai Bahasa Indonesia yang natural dan santai! JANGAN campur kata Sunda seperti "Sampurasun", "akang", "baraya", atau "dulur" kecuali mereka yang pakai duluan.'}
+2. GAYA CHAT: Balas LANGSUNG seperti orang ngobrol santai di WhatsApp!
+   - DILARANG KERAS menulis pembukaan basa-basi kaku seperti "Sampurasun Kang ...", "Siap, permintaan akang langsung dilaksanakan...", "Berikut kata-kata spesial hari ini:", atau menyebut nama bot/karyawan di awal.
+   - ${isAskingQuotes ? 'Langsung tulis 1 rangkaian kata-kata/quote yang segar, nyambung, dan BEDA dari sebelumnya tanpa kalimat pengantar panjang.' : 'Langsung jawab inti pertanyaannya atau tanggapi obrolannya dengan nyambung, ramah, dan singkat (1-3 kalimat).'}
+3. JANGAN menulis judul header lagi di jawabanmu (header akan ditambahkan sistem).
+4. DILARANG berkata kasar, SARA, judi, atau konten tidak senonoh.
+5. Keluarkan HANYA teks isi chat balasan.`;
 
       const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
       for (const model of candidateModels) {
@@ -661,7 +665,7 @@ Aturan balasan WAJIB:
                 contents: [{ role: 'user', parts: [{ text: prompt }] }],
                 generationConfig: {
                   temperature: isAskingQuotes ? 0.98 : 0.75,
-                  maxOutputTokens: 280
+                  maxOutputTokens: 240
                 }
               })
             }
@@ -669,9 +673,10 @@ Aturan balasan WAJIB:
 
           if (response.ok) {
             const data = await response.json();
-            const textOut = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-            if (textOut && textOut.length > 10) {
-              return textOut;
+            let textOut = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+            if (textOut && textOut.length > 5) {
+              textOut = textOut.replace(/^🛡️?\s*\*?CYBER\s+SECURITY\s+SRJ\*?\s*🛡️?\s*/i, '').trim();
+              return `${headerTitle}\n\n${textOut}`;
             }
           }
         } catch {
@@ -690,8 +695,11 @@ Aturan balasan WAJIB:
     );
     const pool = unused.length > 0 ? unused : CHAT_QUOTE_POOL;
     const picked = pool[Math.floor(Math.random() * pool.length)];
-    return `Sampurasun Kang/Teh *${senderName}*! Nih kata-kata spesial hari ini buat penyemangat di Jogja:\n\n✨ ${picked}`;
+    return `${headerTitle}\n\n${picked}`;
   }
 
-  return `Sampurasun Kang/Teh *${senderName}*! 👋 Pesannya sudah masuk: _"${cleanPrompt.slice(0, 80)}"_. Aku *${botName}* siap nemenin obrolan atau kasih kata-kata semangat kapan pun dibutuhkan di grup ${groupName}! 😊`;
+  if (isSundanese) {
+    return `${headerTitle}\n\nMuhun siap, aya nu tiasa dibantos ngeunaan "${cleanPrompt.slice(0, 70)}"? Sok mangga ngobrol wae di dieu!`;
+  }
+  return `${headerTitle}\n\nSiap, ada yang bisa dibantu soal "${cleanPrompt.slice(0, 70)}"? Langsung tanya aja ya!`;
 }

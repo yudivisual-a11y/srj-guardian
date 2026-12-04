@@ -577,15 +577,16 @@ async function startWhatsAppDaemon(freshPairing = false) {
       return false;
     }
 
-    triggerDispatchAnnouncements = async (overrideGroupJids) => {
+    triggerDispatchAnnouncements = async (overrideGroupJids, triggerType = 'SCHEDULED') => {
       const dbNow = readDb();
       const targetJids = Array.isArray(overrideGroupJids) && overrideGroupJids.length > 0
         ? overrideGroupJids
         : (dbNow?.announcementConfig?.targetGroupJids || []);
+      const mode = triggerType === 'MORNING' ? 'MORNING' : 'SCHEDULED';
       const results = [];
       for (const gjid of targetJids) {
         const meta = dbNow?.monitoredGroups?.find(g => g.groupJid === gjid);
-        const ok = await dispatchAnnouncementForGroup(gjid, meta?.groupName || 'SUNDA RANTAU JOGJA', meta?.memberCount || 0, 'SCHEDULED');
+        const ok = await dispatchAnnouncementForGroup(gjid, meta?.groupName || 'SUNDA RANTAU JOGJA', meta?.memberCount || 0, mode);
         results.push({ groupJid: gjid, groupName: meta?.groupName || gjid, sent: ok });
         await new Promise(r => setTimeout(r, 1200));
       }
@@ -2343,10 +2344,10 @@ setInterval(async () => {
         }, null, 2));
       }
     } else if (cmd.command === 'DISPATCH_ANNOUNCEMENTS') {
-      console.log('[DAEMON-IPC] Menjalankan pengiriman pengumuman anggota + @semua sekarang...');
+      console.log(`[DAEMON-IPC] Menjalankan pengiriman [${cmd.triggerType || 'SCHEDULED'}] + @semua sekarang...`);
       try {
         if (!triggerDispatchAnnouncements) throw new Error('Daemon WhatsApp belum siap');
-        const results = await triggerDispatchAnnouncements(cmd.groupJids);
+        const results = await triggerDispatchAnnouncements(cmd.groupJids, cmd.triggerType || 'SCHEDULED');
         fs.writeFileSync(RESP_FILE, JSON.stringify({ id: cmd.id, success: true, results }, null, 2));
       } catch (err) {
         console.error('[DAEMON-IPC] Gagal dispatch pengumuman:', err.message);

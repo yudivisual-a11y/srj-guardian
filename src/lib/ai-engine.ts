@@ -637,9 +637,30 @@ export async function generateGroupChatReplyWithGemini(
   const isSundanese = /\b(kumaha|damang|naon|atuh|urang|abdi|kuring|maneh|sadayana|wilujeng|hatur|nuhun|ayeuna|dupi|cik|muhun|teu|henteu|nya|mah|teh|sunda|basa sunda|lembur|baraya|hirup|ulahloba|ulahlali|tong)\b/i.test(cleanPrompt);
   const headerTitle = '🛡️ *CYBER SECURITY SRJ* 🛡️';
 
+  const nowWib = new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'full',
+    timeStyle: 'short',
+    timeZone: 'Asia/Jakarta'
+  }).format(new Date());
+  const hourWib = Number(
+    new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Jakarta'
+    }).format(new Date())
+  );
+  const timeOfDayLabel =
+    hourWib >= 4 && hourWib < 11
+      ? 'pagi hari'
+      : hourWib >= 11 && hourWib < 15
+      ? 'siang hari'
+      : hourWib >= 15 && hourWib < 18
+      ? 'sore hari'
+      : 'malam hari';
+
   const EVERYDAY_ANGLES = [
     'perjalanan jauh naik kereta atau motor di tanah rantau yang penuh pelajaran hidup',
-    'kehangatan segelas teh manis atau kopi di angkringan Jogja setelah seharian bekerja',
+    'nikmatnya segelas teh manis atau kopi di angkringan Jogja',
     'kesabaran petani menanam benih: hasil besar selalu dimulai dari langkah kecil yang tekun',
     'hujan dan panas yang silih berganti: sesulit apa pun hari ini, pasti ada jalan keluar',
     'rindu masakan ibu di rumah yang jadi pengingat kenapa kita berjuang di Yogyakarta',
@@ -667,11 +688,13 @@ export async function generateGroupChatReplyWithGemini(
   if (apiKey && apiKey.trim().length > 10) {
     try {
       const prompt = `Kamu adalah teman ngobrol yang cerdas, hangat, nyambung, dan membumi di grup WhatsApp "${groupName}" (komunitas perantau Sunda di Yogyakarta).
+WAKTU SAAT INI (WIB / Jogja): ${nowWib} WIB (${timeOfDayLabel}).
 Pesan terbaru dari ${senderName}:
 "${cleanPrompt}"
 
 ${quotedBlock}${historyBlock}${violationBlock}${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang gaya pembukaan, pola kalimat, atau kata-kata yang mirip dengan balasan sebelumnya ini:\n${recentSnippets}\n` : ''}
 ATURAN WAJIB:
+0. KESESUAIAN WAKTU: Sekarang adalah **${timeOfDayLabel}** (${nowWib} WIB). WAJIB sesuaikan sapaan dan konteks aktivitas dengan ${timeOfDayLabel} (misal jangan pernah bilang "malam gini" / "selamat tidur" kalau sekarang siang/pagi/sore, dan sebaliknya!).
 1. PAHAMI ALUR CHAT & KONTEKS (SANGAT PENTING):
    - Baca teliti "PESAN YANG DI-REPLY", "ALUR CHAT GRUP TERAKHIR", dan "CATATAN PELANGGARAN TERBARU DI GRUP".
    - Jika ${senderName} atau anggota baru saja ditegur/dihapus pesannya karena melanggar aturan grup lalu mereka bilang "maaf", "sorry", "khilaf", "hapunten", dll., TERIMA maafnya dengan baik tapi TETAP ingatkan dengan sopan agar tidak diulang lagi (contoh: "Iya dimaafin kok 🙏 Lain kali jangan diulang lagi ya, yuk sama-sama jaga kenyamanan grup 😊"). JANGAN PERNAH bingung atau tanya "kenapa minta maaf?"!

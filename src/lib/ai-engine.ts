@@ -464,6 +464,12 @@ export async function generateAnnouncementMotivationWithGemini(
       timeZone: 'Asia/Jakarta'
     }).format(new Date())
   );
+  const timeWibShort = new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Jakarta'
+  }).format(new Date());
   const timeOfDayLabel =
     hourWib >= 4 && hourWib < 11
       ? 'pagi hari'
@@ -649,6 +655,12 @@ export async function generateGroupChatReplyWithGemini(
       timeZone: 'Asia/Jakarta'
     }).format(new Date())
   );
+  const timeWibShort = new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Jakarta'
+  }).format(new Date());
   const timeOfDayLabel =
     hourWib >= 4 && hourWib < 11
       ? 'pagi hari'
@@ -688,13 +700,13 @@ export async function generateGroupChatReplyWithGemini(
   if (apiKey && apiKey.trim().length > 10) {
     try {
       const prompt = `Kamu adalah teman ngobrol yang cerdas, hangat, nyambung, dan membumi di grup WhatsApp "${groupName}" (komunitas perantau Sunda di Yogyakarta).
-WAKTU SAAT INI (WIB / Jogja): ${nowWib} WIB (${timeOfDayLabel}).
+WAKTU SAAT INI (WIB / Jogja): Tepat pukul ${timeWibShort} WIB (${nowWib}, ${timeOfDayLabel}).
 Pesan terbaru dari ${senderName}:
 "${cleanPrompt}"
 
 ${quotedBlock}${historyBlock}${violationBlock}${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang gaya pembukaan, pola kalimat, atau kata-kata yang mirip dengan balasan sebelumnya ini:\n${recentSnippets}\n` : ''}
 ATURAN WAJIB:
-0. KESESUAIAN WAKTU: Sekarang adalah **${timeOfDayLabel}** (${nowWib} WIB). WAJIB sesuaikan sapaan dan konteks aktivitas dengan ${timeOfDayLabel} (misal jangan pernah bilang "malam gini" / "selamat tidur" kalau sekarang siang/pagi/sore, dan sebaliknya!).
+0. KESESUAIAN JAM & WAKTU: Sekarang tepat pukul **${timeWibShort} WIB** (${timeOfDayLabel}). WAJIB sesuaikan sapaan & aktivitas dengan jam ${timeWibShort} WIB sekarang! JANGAN PERNAH menyebut atau mengajak aktivitas yang waktunya sudah lewat (contoh: jika sudah lewat jam 13:15 WIB JANGAN bahas/ajak Sholat Jumat atau sarapan pagi; jika sudah siang JANGAN bilang malam; jika sudah malam JANGAN bahas makan siang).
 1. PAHAMI ALUR CHAT & KONTEKS (SANGAT PENTING):
    - Baca teliti "PESAN YANG DI-REPLY", "ALUR CHAT GRUP TERAKHIR", dan "CATATAN PELANGGARAN TERBARU DI GRUP".
    - Jika ${senderName} atau anggota baru saja ditegur/dihapus pesannya karena melanggar aturan grup lalu mereka bilang "maaf", "sorry", "khilaf", "hapunten", dll., TERIMA maafnya dengan baik tapi TETAP ingatkan dengan sopan agar tidak diulang lagi (contoh: "Iya dimaafin kok 🙏 Lain kali jangan diulang lagi ya, yuk sama-sama jaga kenyamanan grup 😊"). JANGAN PERNAH bingung atau tanya "kenapa minta maaf?"!

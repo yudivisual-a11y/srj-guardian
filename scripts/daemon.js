@@ -560,6 +560,15 @@ async function startWhatsAppDaemon(freshPairing = false) {
             mentions: mentionJids
           });
           console.log(`[ANNOUNCEMENT-AI] ✅ Pengumuman & motivasi (@semua -> ${mentionJids.length} peserta) terkirim ke "${liveName}" (${targetJid})!`);
+          reportAiOfficeActivity(
+            'announcements',
+            triggerType === 'MORNING'
+              ? `Kirim Sapaan Pagi (@semua)`
+              : `Kirim Pengumuman (${liveCount} Anggota + @semua)`,
+            messageText.slice(0, 140),
+            liveName,
+            'success'
+          );
           return true;
         }
       } catch (err) {
@@ -1003,10 +1012,42 @@ async function startWhatsAppDaemon(freshPairing = false) {
 
         const dbNow = readDb();
         const cfg = dbNow?.announcementConfig;
-        if (!cfg || !cfg.enabled || !cfg.scheduleEnabled) return;
+        if (!cfg || !cfg.enabled) return;
         if (!Array.isArray(cfg.targetGroupJids) || cfg.targetGroupJids.length === 0) return;
 
         const wib = getWibClockInfo();
+
+        // 1. Sapaan Pagi Semangat & @semua (default 07:00 WIB)
+        if (cfg.morningEnabled !== false && cfg.lastMorningSentDate !== wib.dateStr) {
+          const [mornH, mornM] = (cfg.morningTimeWib || '07:00').split(':').map(Number);
+          const morningTotalMinutes = (mornH * 60) + mornM;
+          if (wib.totalMinutes >= morningTotalMinutes && wib.totalMinutes <= morningTotalMinutes + 59) {
+            updateDb((db) => {
+              if (db.announcementConfig) {
+                db.announcementConfig.lastMorningSentDate = wib.dateStr;
+                db.announcementConfig.updatedAt = new Date().toISOString();
+              }
+            });
+
+            for (const groupJid of cfg.targetGroupJids) {
+              const groupMetaDb = dbNow.monitoredGroups?.find(g => g.groupJid === groupJid);
+              let groupName = groupMetaDb?.groupName || 'SUNDA RANTAU JOGJA';
+              let memberCount = groupMetaDb?.memberCount || 0;
+              try {
+                const liveMeta = await sock.groupMetadata(groupJid);
+                if (liveMeta?.subject) groupName = liveMeta.subject;
+                if (Array.isArray(liveMeta?.participants)) {
+                  memberCount = liveMeta.participants.length;
+                }
+              } catch {}
+              await dispatchAnnouncementForGroup(groupJid, groupName, memberCount, 'MORNING');
+              await new Promise(r => setTimeout(r, 1500));
+            }
+          }
+        }
+
+        // 2. Pengumuman Anggota & Pesan Hari Ini Malam (default 22:00 WIB)
+        if (!cfg.scheduleEnabled) return;
         if (cfg.lastDailySentDate === wib.dateStr) return;
 
         if (cfg.scheduleFrequency === 'weekly' && wib.dayOfWeek !== Number(cfg.scheduleWeeklyDay)) {

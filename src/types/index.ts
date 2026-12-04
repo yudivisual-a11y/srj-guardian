@@ -167,8 +167,11 @@ export interface AnnouncementConfig {
   targetGroupJids: string[];
   scheduleEnabled: boolean;
   scheduleFrequency: 'daily' | 'weekly';
-  scheduleTimeWib: string; // HH:mm e.g. '07:00'
+  scheduleTimeWib: string; // HH:mm e.g. '22:00'
   scheduleWeeklyDay: number; // 0 (Minggu) - 6 (Sabtu)
+  morningEnabled?: boolean;
+  morningTimeWib?: string; // HH:mm e.g. '07:00'
+  lastMorningSentDate?: string; // YYYY-MM-DD (WIB)
   milestoneEnabled: boolean;
   milestoneStep: number; // kelipatan anggota, misal 10
   lastDailySentDate?: string; // YYYY-MM-DD (WIB)
@@ -182,7 +185,7 @@ export interface AnnouncementLog {
   groupJid: string;
   groupName: string;
   memberCount: number;
-  triggerType: 'SCHEDULED' | 'MILESTONE';
+  triggerType: 'SCHEDULED' | 'MILESTONE' | 'MORNING';
   messageText: string;
 }
 

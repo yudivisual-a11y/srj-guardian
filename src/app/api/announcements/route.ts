@@ -30,6 +30,10 @@ export async function POST(req: Request) {
     if (typeof body.scheduleTimeWib === 'string' && /^\d{2}:\d{2}$/.test(body.scheduleTimeWib)) {
       updatePayload.scheduleTimeWib = body.scheduleTimeWib;
     }
+    if (body.morningEnabled !== undefined) updatePayload.morningEnabled = Boolean(body.morningEnabled);
+    if (typeof body.morningTimeWib === 'string' && /^\d{2}:\d{2}$/.test(body.morningTimeWib)) {
+      updatePayload.morningTimeWib = body.morningTimeWib;
+    }
     if (body.scheduleWeeklyDay !== undefined) {
       const dayNum = Number(body.scheduleWeeklyDay);
       if (dayNum >= 0 && dayNum <= 6) {

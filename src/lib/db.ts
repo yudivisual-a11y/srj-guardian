@@ -117,6 +117,8 @@ const defaultAnnouncementConfig: AnnouncementConfig = {
   scheduleFrequency: 'daily',
   scheduleTimeWib: '22:00',
   scheduleWeeklyDay: 1,
+  morningEnabled: true,
+  morningTimeWib: '07:00',
   milestoneEnabled: true,
   milestoneStep: 10,
   lastAnnouncedCountByGroup: {},
@@ -454,7 +456,10 @@ class DatabaseManager {
   // Announcements & Motivations
   public getAnnouncementConfig(): AnnouncementConfig {
     this.state = this.load();
-    return this.state.announcementConfig || { ...defaultAnnouncementConfig };
+    return {
+      ...defaultAnnouncementConfig,
+      ...(this.state.announcementConfig || {})
+    };
   }
 
   public updateAnnouncementConfig(update: Partial<AnnouncementConfig>): AnnouncementConfig {

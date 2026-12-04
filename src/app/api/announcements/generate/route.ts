@@ -16,10 +16,13 @@ export async function POST(req: Request) {
     const settings = db.getSettings();
     const recentMessages = db.getAnnouncementLogs().slice(0, 12).map((l) => l.messageText);
 
+    const normalizedTrigger: 'SCHEDULED' | 'MILESTONE' | 'MORNING' =
+      triggerType === 'MILESTONE' ? 'MILESTONE' : triggerType === 'MORNING' ? 'MORNING' : 'SCHEDULED';
+
     const messageText = await generateAnnouncementMotivationWithGemini({
       groupName,
       memberCount: Number(memberCount) || 0,
-      triggerType: triggerType === 'MILESTONE' ? 'MILESTONE' : 'SCHEDULED',
+      triggerType: normalizedTrigger,
       geminiApiKey: settings?.geminiApiKey,
       recentMessages
     });
@@ -32,7 +35,7 @@ export async function POST(req: Request) {
         groupJid,
         groupName,
         memberCount: Number(memberCount) || 0,
-        triggerType: triggerType === 'MILESTONE' ? 'MILESTONE' : 'SCHEDULED',
+        triggerType: normalizedTrigger,
         messageText
       });
     }

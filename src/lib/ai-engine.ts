@@ -384,11 +384,19 @@ function runHeuristicIntelligence(text: string, hasMedia?: string): AIAnalysisRe
 export interface AnnouncementGenerationParams {
   groupName: string;
   memberCount: number;
-  triggerType: 'SCHEDULED' | 'MILESTONE';
+  triggerType: 'SCHEDULED' | 'MILESTONE' | 'MORNING';
   milestoneStep?: number;
   geminiApiKey?: string;
   recentMessages?: string[];
 }
+
+const MORNING_THEMES: string[] = [
+  'semangat pagi memulai aktivitas kerja, kuliah, dan usaha dengan niat tulus untuk keluarga di kampung halaman',
+  'doa pagi agar seluruh saudara perantau di Yogyakarta diberi kesehatan, keselamatan di jalan, dan kelancaran rezeki halal',
+  'energi positif pagi hari untuk tetap ramah, silih asah silih asih silih asuh, dan saling menyapa antaranggota',
+  'motivasi bangun pagi dengan hati bersyukur dan optimisme menghadapi tantangan hari ini di tanah rantau',
+  'pesan hangat pagi hari agar jangan lupa sarapan, jaga stamina, dan saling menguatkan bila ada saudara yang kesulitan'
+];
 
 const MOTIVATION_THEMES: string[] = [
   'ketangguhan perantau menghadapi lelah sepulang kerja atau kuliah di malam hari',
@@ -452,14 +460,19 @@ export async function generateAnnouncementMotivationWithGemini(
   const contextLabel =
     triggerType === 'MILESTONE'
       ? `Pencapaian baru jumlah anggota grup telah menembus ${memberCount} saudara perantau!`
+      : triggerType === 'MORNING'
+      ? `Sapaan pagi & penyemangat seluruh anggota (${nowWib} WIB — suasana pagi hari) untuk ${memberCount} saudara perantau di grup "${groupName}".`
       : `Pengumuman rutin komunitas (${nowWib} WIB — suasana ${timeOfDayLabel}) — Total saat ini terdapat ${memberCount} anggota bergabung.`;
 
   const headerLine =
     triggerType === 'MILESTONE'
       ? `🎉 *KABAR BAHAGIA PAGUYUBAN: ${memberCount} ANGGOTA BERGABUNG!* 🎉`
+      : triggerType === 'MORNING'
+      ? `☀️ *SAPAAN PAGI & SEMANGAT PAGUYUBAN SRJ* ☀️`
       : `📢 *PENGUMUMAN & SAPAAN SEMANGAT PAGUYUBAN SRJ* 📢`;
 
-  const chosenTheme = MOTIVATION_THEMES[Math.floor(Math.random() * MOTIVATION_THEMES.length)];
+  const themePool = triggerType === 'MORNING' ? MORNING_THEMES : MOTIVATION_THEMES;
+  const chosenTheme = themePool[Math.floor(Math.random() * themePool.length)];
   const recentSnippets = recentMessages
     .slice(0, 6)
     .map((m, i) => `${i + 1}. "${m.replace(/\s+/g, ' ').slice(0, 180)}"`)
@@ -533,12 +546,20 @@ Aturan penulisan WAJIB:
     const pool = unusedPool.length > 0 ? unusedPool : FALLBACK_MOTIVATIONS;
     const chosenQuote = pool[Math.floor(Math.random() * pool.length)];
 
-    const greetings = [
-      'Sampurasun dulur-dulur semuanya! 🤝',
-      'Halo rekan-rekan seperjuangan di tanah rantau! 🙏',
-      'Salam hangat untuk seluruh keluarga besar perantau di Yogyakarta! ✨',
-      'Sugeng wengi & salam silaturahmi kanggo sadayana! 🤝'
-    ];
+    const greetings =
+      triggerType === 'MORNING'
+        ? [
+            'Wilujeng enjing & Sampurasun sadayana! ☀️🤝',
+            'Selamat pagi dulur-dulur seperjuangan di Yogyakarta! 🌅✨',
+            'Sampurasun, selamat pagi keluarga besar SRJ! 🙏☀️',
+            'Pagi yang cerah untuk seluruh perantau tangguh di Jogja! 💪🌅'
+          ]
+        : [
+            'Sampurasun dulur-dulur semuanya! 🤝',
+            'Halo rekan-rekan seperjuangan di tanah rantau! 🙏',
+            'Salam hangat untuk seluruh keluarga besar perantau di Yogyakarta! ✨',
+            'Sugeng wengi & salam silaturahmi kanggo sadayana! 🤝'
+          ];
     const intro = greetings[Math.floor(Math.random() * greetings.length)];
 
     motivationBody =

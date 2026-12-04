@@ -107,6 +107,18 @@ export const defaultAiEmployees: AiEmployeeProfile[] = [
     routeHref: '/whatsapp',
     shirtHex: '#2563eb',
     hairStyle: 'bob'
+  },
+  {
+    id: 'chat_buddy',
+    roomNumber: 7,
+    name: 'Teh Rini',
+    role: 'Sahabat Chat AI & Kata-Kata',
+    roomTitle: 'Ruang Chat AI & Sapaan @Bot',
+    specialty: 'Membalas obrolan & permintaan kata-kata unik anggota saat bot di-mention (@bot)',
+    accentHex: '#f97316',
+    routeHref: '/ai-office',
+    shirtHex: '#ea580c',
+    hairStyle: 'bun'
   }
 ];
 
@@ -206,6 +218,12 @@ class DatabaseManager {
         }
         if (!Array.isArray(parsed.aiEmployees) || parsed.aiEmployees.length === 0) {
           parsed.aiEmployees = defaultAiEmployees.map(e => ({ ...e }));
+        } else {
+          for (const defEmp of defaultAiEmployees) {
+            if (!parsed.aiEmployees.some((e: AiEmployeeProfile) => e.id === defEmp.id)) {
+              parsed.aiEmployees.push({ ...defEmp });
+            }
+          }
         }
         if (!Array.isArray(parsed.aiActivityEvents)) {
           parsed.aiActivityEvents = [];

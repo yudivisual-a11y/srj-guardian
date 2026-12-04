@@ -156,6 +156,10 @@ export default function AiOfficePage() {
       privacy: {
         title: 'Tolak Call & Jawab Japri Otomatis',
         detail: 'Simulasi tameng privasi menolak panggilan masuk dan mengirim notice keamanan.'
+      },
+      chat_buddy: {
+        title: 'Balas Chat & Kata-Kata (@Bot)',
+        detail: 'Simulasi Teh Rini menjawab sapaan anggota & merangkai kata-kata motivasi unik.'
       }
     };
 

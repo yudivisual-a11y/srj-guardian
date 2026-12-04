@@ -23,7 +23,8 @@ export async function GET() {
     scanner: [],
     social_care: [],
     announcements: [],
-    privacy: []
+    privacy: [],
+    chat_buddy: []
   };
 
   for (const ev of customEvents) {

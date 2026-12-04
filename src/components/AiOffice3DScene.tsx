@@ -11,6 +11,7 @@ import {
   HeartHandshake,
   Megaphone,
   PhoneOff,
+  MessageSquareHeart,
   Activity,
   WifiOff
 } from 'lucide-react';
@@ -60,11 +61,14 @@ interface RoomRig {
 }
 
 function getRoomGridPosition(index: number): THREE.Vector3 {
-  const col = index % 3; // 0, 1, 2
-  const row = Math.floor(index / 3); // 0, 1
-  const x = (col - 1) * 7.6;
-  const z = (row - 0.5) * 7.4;
-  return new THREE.Vector3(x, 0, z);
+  // Top row: 4 rooms (0..3), Bottom row: 3 rooms (4..6) centered cleanly
+  if (index < 4) {
+    const x = (index - 1.5) * 7.4;
+    return new THREE.Vector3(x, 0, -3.9);
+  }
+  const bottomIdx = index - 4;
+  const x = (bottomIdx - 1) * 7.6;
+  return new THREE.Vector3(x, 0, 3.9);
 }
 
 function buildHairMesh(style: AiEmployeeProfile['hairStyle'], hairMat: THREE.Material, accentMat: THREE.Material): THREE.Group {
@@ -316,6 +320,17 @@ function buildSpecialtyProp(
     return { propGroup, secondaryProp: wave };
   }
 
+  if (id === 'chat_buddy') {
+    // Holographic Chat Bubble + AI Sparkle Core
+    const bubble = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.52, 0.14), glowMat);
+    propGroup.add(bubble);
+
+    const sparkOrbit = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 10, 28), wireMat);
+    sparkOrbit.rotation.x = Math.PI / 4;
+    propGroup.add(sparkOrbit);
+    return { propGroup, secondaryProp: sparkOrbit };
+  }
+
   // 'privacy' — Orbiting Anti-Call Shield & Phone Block Core
   const phone = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, 0.08), glowMat);
   propGroup.add(phone);
@@ -339,6 +354,8 @@ function getIconComponent(id: AiEmployeeId) {
       return Megaphone;
     case 'privacy':
       return PhoneOff;
+    case 'chat_buddy':
+      return MessageSquareHeart;
   }
 }
 
@@ -404,7 +421,7 @@ export default function AiOffice3DScene({
     scene.fog = new THREE.FogExp2(0x05080f, 0.017);
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 140);
-    camera.position.set(0, 14.5, 19.5);
+    camera.position.set(0, 16.5, 22.5);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -436,20 +453,20 @@ export default function AiOffice3DScene({
 
     // Master Office Platform + Cyber Grid Floor
     const platform = new THREE.Mesh(
-      new THREE.BoxGeometry(24.5, 0.4, 16.5),
+      new THREE.BoxGeometry(31.5, 0.4, 17.5),
       new THREE.MeshStandardMaterial({ color: 0x090f19, roughness: 0.75, metalness: 0.25 })
     );
     platform.position.set(0, -0.22, 0);
     platform.receiveShadow = true;
     scene.add(platform);
 
-    const grid = new THREE.GridHelper(32, 32, 0x1e3a5f, 0x0e192a);
+    const grid = new THREE.GridHelper(38, 38, 0x1e3a5f, 0x0e192a);
     grid.position.y = -0.01;
     scene.add(grid);
 
     // Central Corridor Glowing Strip
     const corridorStrip = new THREE.Mesh(
-      new THREE.PlaneGeometry(23, 0.45),
+      new THREE.PlaneGeometry(30, 0.45),
       new THREE.MeshBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.22 })
     );
     corridorStrip.rotation.x = -Math.PI / 2;
@@ -752,7 +769,7 @@ export default function AiOffice3DScene({
       if (focusRef.current !== lastFocusRequested) {
         lastFocusRequested = focusRef.current;
         if (lastFocusRequested === 'all') {
-          desiredCamPos.set(0, 14.5, 19.5);
+          desiredCamPos.set(0, 16.5, 22.5);
           desiredTarget.set(0, 1.0, 0);
         } else {
           const targetRig = rigs.find((r) => r.id === lastFocusRequested);

@@ -195,7 +195,8 @@ export type AiEmployeeId =
   | 'scanner'
   | 'social_care'
   | 'announcements'
-  | 'privacy';
+  | 'privacy'
+  | 'chat_buddy';
 
 export interface AiEmployeeProfile {
   id: AiEmployeeId;

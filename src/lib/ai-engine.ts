@@ -588,3 +588,110 @@ Aturan penulisan WAJIB:
 
   return `${headerLine}\n_Grup: ${groupName} • ${memberCount} Anggota Aktif_\n\n${motivationBody}\n\n📣 *@semua* — Mari terus saling menjaga, menguatkan, dan meramaikan silaturahmi kita bersama! 🤝`;
 }
+
+export interface GroupChatReplyParams {
+  senderName: string;
+  groupName: string;
+  userPrompt: string;
+  botName?: string;
+  geminiApiKey?: string;
+  recentBotReplies?: string[];
+}
+
+const CHAT_QUOTE_POOL: string[] = [
+  '“Hirup mah ulah loba ngeluh, tapi loba sukur; sabab nu keur diuji ayeuna teh keur disiapkeun keur darajat nu leuwih luhur.” — Tetap semangat di tanah rantau!',
+  '“Jarak ka lembur memang jauh, tapi doa indung bapa jeung duduluran urang Sunda di Jogja mah salawasna deukeut.”',
+  '“Pelan-pelan asal konsisten, cape sebentar wajar asal ulah nyerah; rezeki moal pahili jeung alamatna.”',
+  '“Jangan takut jalan sendirian di Jogja—di SRJ kita punya saudara yang siap silih asah, silih asih, silih asuh.”',
+  '“Kopi pagi boleh pahit, kerjaan boleh padat, tapi senyum dan niat baik kudu tetap manis.”',
+  '“Sukses di perantauan bukan soal cepat-cepatan pamer, tapi siapa yang paling kuat bertahan sampai membanggakan keluarga di rumah.”',
+  '“Mun haté keur cape, inget tujuan awal urang datang ka Jogja: néangan élmu, néangan rijki halal, jeung ngabakti ka kolot.”',
+  '“Setiap hari adalah kesempatan baru; yang kemarin berat cukup jadi pelajaran, hari ini kita Gas lagi dengan doa dan senyuman!”',
+  '“Harta nu paling mahal di rantauan lain duit hungkul, tapi boga dulur nu tulus nulungan waktu urang keur susah.”',
+  '“Tenang saja, badai tidak selamanya turun; setelah hujan di Jogja pasti ada pelangi yang indah.”',
+  '“Ulah hilap tuang jeung istirahat, Kang/Teh—ngudag cita-cita teh butuh awak nu séhat ogé!”',
+  '“Berani merantau berarti berani tumbuh lebih dewasa. Terus melangkah, kebaikan pasti menemukan jalannya.”'
+];
+
+export async function generateGroupChatReplyWithGemini(
+  params: GroupChatReplyParams
+): Promise<string> {
+  const {
+    senderName,
+    groupName,
+    userPrompt,
+    botName = 'Teh Rini (AI SRJ)',
+    geminiApiKey,
+    recentBotReplies = []
+  } = params;
+
+  const apiKey = geminiApiKey || process.env.GEMINI_API_KEY;
+  const cleanPrompt = (userPrompt || '').trim() || 'Sapa aku dengan ramah';
+  const isAskingQuotes = /(kata[\s-]*kata|quotes?|motivasi|pantun|semangat|bijak|nasihat|galau|bucin|lucu)/i.test(cleanPrompt);
+
+  const recentSnippets = recentBotReplies
+    .slice(0, 8)
+    .map((m, i) => `${i + 1}. "${m.replace(/\s+/g, ' ').slice(0, 140)}"`)
+    .join('\n');
+
+  if (apiKey && apiKey.trim().length > 10) {
+    try {
+      const prompt = `Kamu adalah ${botName}, asisten AI ramah dan cerdas milik komunitas "Paguyuban Sunda Rantau Jogja (SRJ)" di grup WhatsApp "${groupName}".
+Anggota bernama "${senderName}" baru saja me-mention kamu di grup dengan pesan:
+"${cleanPrompt}"
+
+${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang kalimat, kutipan, atau kata-kata yang sama dengan balasanmu sebelumnya ini:\n${recentSnippets}\n` : ''}
+Aturan balasan WAJIB:
+1. Jawab langsung dengan NYAMBUNG, hangat, akrab, sopan, dan seru sesuai topik pesan "${senderName}". Boleh pakai sapaan akrab Sunda-Indonesia seperti "Sampurasun Kang/Teh ${senderName}", "Siap!", dll.
+2. ${isAskingQuotes ? 'Karena anggota meminta kata-kata / motivasi / pantun / quotes, berikan 1 rangkaian KATA-KATA BARU YANG SEGAR, UNIK, dan BEDA dari sebelumnya (bisa bijak, menyentuh hati perantau Jogja, atau sedikit humor hangat).' : 'Jawab pertanyaan atau obrolannya secara langsung, jelas, dan membantu (tidak ngelantur).'}
+3. Panjang singkat padat nyaman dibaca di WhatsApp (1-3 paragraf pendek / maksimal ~65 kata).
+4. JANGAN pernah berkata kasar, menghina, menyinggung SARA, atau membahas judi/pornografi.
+5. Keluarkan HANYA teks balasan chat saja tanpa format JSON.`;
+
+      const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
+      for (const model of candidateModels) {
+        try {
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: AbortSignal.timeout(18000),
+              body: JSON.stringify({
+                contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                generationConfig: {
+                  temperature: isAskingQuotes ? 0.98 : 0.75,
+                  maxOutputTokens: 280
+                }
+              })
+            }
+          );
+
+          if (response.ok) {
+            const data = await response.json();
+            const textOut = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+            if (textOut && textOut.length > 10) {
+              return textOut;
+            }
+          }
+        } catch {
+          // Try next fallback model
+        }
+      }
+    } catch (err) {
+      console.error('[AI-CHAT-REPLY] Gemini API exception:', err);
+    }
+  }
+
+  // Fallback jika API Gemini sementara limit/offline
+  if (isAskingQuotes) {
+    const unused = CHAT_QUOTE_POOL.filter(
+      (q) => !recentBotReplies.some((prev) => prev.includes(q.slice(1, 35)))
+    );
+    const pool = unused.length > 0 ? unused : CHAT_QUOTE_POOL;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    return `Sampurasun Kang/Teh *${senderName}*! Nih kata-kata spesial hari ini buat penyemangat di Jogja:\n\n✨ ${picked}`;
+  }
+
+  return `Sampurasun Kang/Teh *${senderName}*! 👋 Pesannya sudah masuk: _"${cleanPrompt.slice(0, 80)}"_. Aku *${botName}* siap nemenin obrolan atau kasih kata-kata semangat kapan pun dibutuhkan di grup ${groupName}! 😊`;
+}

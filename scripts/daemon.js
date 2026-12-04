@@ -1843,6 +1843,65 @@ async function startWhatsAppDaemon(freshPairing = false) {
           }
 
           // =========================================================================
+          // CHAT BUDDY (@MENTION BOT): BALAS OBROLAN & KATA-KATA OTOMATIS ANGGOTA GRUP
+          // =========================================================================
+          if (isGroup && !isBacklog && text.trim().length > 0) {
+            const msgContext = innerMsg?.extendedTextMessage?.contextInfo || rawContent?.extendedTextMessage?.contextInfo;
+            const mentionedJids = Array.isArray(msgContext?.mentionedJid) ? msgContext.mentionedJid : [];
+            const myPhoneBase = sock.user?.id ? sock.user.id.split(':')[0].split('@')[0] : '6285780459052';
+            const myLidBase = sock.user?.lid ? sock.user.lid.split(':')[0].split('@')[0] : '';
+
+            const isMentionedInMeta = mentionedJids.some(
+              (j) => (myPhoneBase && j.startsWith(myPhoneBase)) || (myLidBase && j.startsWith(myLidBase))
+            );
+            const isReplyToBot = Boolean(
+              msgContext?.participant &&
+              ((myPhoneBase && msgContext.participant.startsWith(myPhoneBase)) ||
+               (myLidBase && msgContext.participant.startsWith(myLidBase)))
+            );
+            const isTextMention =
+              (myPhoneBase && new RegExp(`@(?:${myPhoneBase}|0${myPhoneBase.slice(2)})\\b`, 'i').test(text)) ||
+              /^@(?:syber|cyber|bot)\b/i.test(text.trim());
+
+            if (isMentionedInMeta || isReplyToBot || isTextMention) {
+              const cleanedPrompt = text
+                .replace(/@\d{6,20}/g, '')
+                .replace(/^[\s,]*(?:syber|cyber|bot)\b[\s,:-]*/i, '')
+                .replace(/@(?:syber|cyber|bot)\b/gi, '')
+                .trim();
+
+              console.log(`[CHAT-BUDDY] 💬 Mention/balasan ke bot terdeteksi dari ${senderName} di "${targetGroup?.name || groupJid}": "${cleanedPrompt || '[sapaan]'}"`);
+
+              void (async () => {
+                try {
+                  const chatRes = await fetch('http://127.0.0.1:3000/api/chat-reply', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      senderName,
+                      senderJid,
+                      groupJid,
+                      groupName: targetGroup?.name || 'SUNDA RANTAU JOGJA',
+                      userPrompt: cleanedPrompt || 'Sapa aku dengan ramah'
+                    })
+                  });
+                  const chatJson = await chatRes.json();
+                  const replyText = chatJson?.data?.replyText;
+                  if (chatRes.ok && replyText) {
+                    await sock.sendMessage(groupJid, {
+                      text: replyText,
+                      mentions: [senderJid]
+                    }, { quoted: msg });
+                    console.log(`[CHAT-BUDDY] ✅ Balasan AI terkirim ke ${senderName} di "${targetGroup?.name || groupJid}"`);
+                  }
+                } catch (chatErr) {
+                  console.error('[CHAT-BUDDY] Gagal membalas mention:', chatErr.message);
+                }
+              })();
+            }
+          }
+
+          // =========================================================================
           // TUGAS 3: SERAHKAN KE ANTREAN ASINKRON (BACKGROUND WORKER QUEUE)
           // Membebaskan socket Baileys dalam <1ms agar WhatsApp tetap super lancar & tidak freeze!
           // =========================================================================

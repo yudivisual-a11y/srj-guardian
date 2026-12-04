@@ -317,7 +317,7 @@ export default function OverviewPage() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-extrabold text-white tracking-wide">
-                  MARKAS 3D KARYAWAN AI — 6 KAMAR OPERASI
+                  MARKAS 3D KARYAWAN AI — {aiRooms.length || 7} KAMAR OPERASI
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                   {aiRooms.filter(r => r.status === 'ACTION').length} BERAKSI
@@ -339,7 +339,7 @@ export default function OverviewPage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
           {aiRooms.map((room) => (
             <Link
               key={room.profile.id}

@@ -631,26 +631,41 @@ export async function generateGroupChatReplyWithGemini(
   const isSundanese = /\b(kumaha|damang|naon|atuh|urang|abdi|kuring|maneh|sadayana|wilujeng|hatur|nuhun|ayeuna|dupi|cik|muhun|teu|henteu|nya|mah|teh|sunda|basa sunda|lembur|baraya|hirup|ulahloba|ulahlali|tong)\b/i.test(cleanPrompt);
   const headerTitle = '🛡️ *CYBER SECURITY SRJ* 🛡️';
 
+  const EVERYDAY_ANGLES = [
+    'perjalanan jauh naik kereta atau motor di tanah rantau yang penuh pelajaran hidup',
+    'kehangatan segelas teh manis atau kopi di angkringan Jogja setelah seharian bekerja',
+    'kesabaran petani menanam benih: hasil besar selalu dimulai dari langkah kecil yang tekun',
+    'hujan dan panas yang silih berganti: sesulit apa pun hari ini, pasti ada jalan keluar',
+    'rindu masakan ibu di rumah yang jadi pengingat kenapa kita berjuang di Yogyakarta',
+    'persahabatan tulus di perantauan: rezeki bukan cuma uang, tapi juga saudara yang peduli',
+    'humor ringan kehidupan sehari-hari anak kos, kerja, atau usaha di Jogja',
+    'ketenangan hati, rasa syukur, dan keberanian melangkah meski pelan asal pasti'
+  ];
+  const chosenAngle = EVERYDAY_ANGLES[Math.floor(Math.random() * EVERYDAY_ANGLES.length)];
+
   const recentSnippets = recentBotReplies
-    .slice(0, 8)
+    .slice(0, 10)
     .map((m, i) => `${i + 1}. "${m.replace(/\s+/g, ' ').slice(0, 140)}"`)
     .join('\n');
 
   if (apiKey && apiKey.trim().length > 10) {
     try {
-      const prompt = `Kamu membalas pesan chat WhatsApp di grup "${groupName}" atas nama *CYBER SECURITY SRJ*.
+      const prompt = `Kamu adalah teman ngobrol yang cerdas, hangat, nyambung, dan membumi di grup WhatsApp "${groupName}" (komunitas perantau Sunda di Yogyakarta).
 Pesan dari ${senderName}:
 "${cleanPrompt}"
 
-${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang kutipan/kalimat yang sama dengan balasan sebelumnya ini:\n${recentSnippets}\n` : ''}
+${recentSnippets ? `CATATAN ANTI-DUPLIKASI — DILARANG KERAS mengulang gaya pembukaan, pola kalimat, atau kata-kata yang mirip dengan balasan sebelumnya ini:\n${recentSnippets}\n` : ''}
 ATURAN WAJIB:
-1. BAHASA: ${isSundanese ? 'Anggota memakai Bahasa Sunda — WAJIB balas 100% memakai Bahasa Sunda yang natural dan santai!' : 'Anggota memakai Bahasa Indonesia — WAJIB balas 100% memakai Bahasa Indonesia yang natural dan santai! JANGAN campur kata Sunda seperti "Sampurasun", "akang", "baraya", atau "dulur" kecuali mereka yang pakai duluan.'}
-2. GAYA CHAT: Balas LANGSUNG seperti orang ngobrol santai di WhatsApp!
-   - DILARANG KERAS menulis pembukaan basa-basi kaku seperti "Sampurasun Kang ...", "Siap, permintaan akang langsung dilaksanakan...", "Berikut kata-kata spesial hari ini:", atau menyebut nama bot/karyawan di awal.
-   - ${isAskingQuotes ? 'Langsung tulis 1 rangkaian kata-kata/quote yang segar, nyambung, dan BEDA dari sebelumnya tanpa kalimat pengantar panjang.' : 'Langsung jawab inti pertanyaannya atau tanggapi obrolannya dengan nyambung, ramah, dan singkat (1-3 kalimat).'}
-3. JANGAN menulis judul header lagi di jawabanmu (header akan ditambahkan sistem).
-4. DILARANG berkata kasar, SARA, judi, atau konten tidak senonoh.
-5. Keluarkan HANYA teks isi chat balasan.`;
+1. BAHASA: ${isSundanese ? 'Anggota memakai Bahasa Sunda — WAJIB balas 100% memakai Bahasa Sunda sehari-hari yang natural dan akrab!' : 'Anggota memakai Bahasa Indonesia — WAJIB balas 100% memakai Bahasa Indonesia sehari-hari yang natural dan akrab! JANGAN campur kata Sunda seperti "Sampurasun", "akang", "baraya", atau "dulur" kecuali mereka yang pakai duluan.'}
+2. DILARANG KERAS MEMAKAI ISTILAH/PERUMPAMAAN TEKNOLOGI & KOMPUTER:
+   - JANGAN PERNAH memakai kata atau perumpamaan tentang: "sistem", "server", "file", "folder", "backup", "recovery", "bug", "error", "debugging", "deploy", "update", "wifi", "sinyal", "jaringan", "coding", "restart", "database", "virus", atau istilah IT lainnya! Orang awam tidak semua paham istilah itu.
+   - Gunakan perumpamaan KEHIDUPAN NYATA yang mudah dipahami semua orang (kerja, keluarga, kopi, perjalanan, hujan, usaha, persahabatan, masakan, keseharian di Jogja).
+3. GAYA CHAT CERDAS & NYAMBUNG:
+   - Balas LANGSUNG seperti teman manusia ngobrol santai di WhatsApp, tanpa basa-basi kaku ("Siap dilaksanakan...", "Berikut kata-kata spesial...", dll).
+   - ${isAskingQuotes ? `Karena anggota minta kata-kata/motivasi, buatkan 1 rangkaian kata-kata yang SEGAR, menyentuh atau jenaka, dan UNIK dengan sudut pandang: ${chosenAngle}.` : 'Pahami maksud obrolan/pertanyaannya dengan cerdas, jawab langsung ke intinya dengan logis, hangat, dan nyambung (1-3 kalimat).'}
+4. JANGAN menulis judul header lagi di jawabanmu (header ditambahkan sistem).
+5. DILARANG berkata kasar, SARA, judi, atau konten tidak senonoh.
+6. Keluarkan HANYA teks isi chat balasan.`;
 
       const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
       for (const model of candidateModels) {
@@ -664,7 +679,7 @@ ATURAN WAJIB:
               body: JSON.stringify({
                 contents: [{ role: 'user', parts: [{ text: prompt }] }],
                 generationConfig: {
-                  temperature: isAskingQuotes ? 0.98 : 0.75,
+                  temperature: isAskingQuotes ? 0.98 : 0.82,
                   maxOutputTokens: 240
                 }
               })

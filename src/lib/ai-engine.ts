@@ -681,7 +681,7 @@ ATURAN WAJIB:
                 contents: [{ role: 'user', parts: [{ text: prompt }] }],
                 generationConfig: {
                   temperature: isAskingQuotes ? 0.98 : 0.82,
-                  maxOutputTokens: 240
+                  maxOutputTokens: 600
                 }
               })
             }

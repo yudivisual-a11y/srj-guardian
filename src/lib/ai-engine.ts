@@ -921,6 +921,36 @@ ATURAN WAJIB:
     return `${headerTitle}\n\n${reply}`;
   }
 
+  // Pertanyaan posisi / keberadaan bot ("lagi di mana", "posisi di mana", "lo di mana")
+  if (/\b(dimana|di\s*mana|posisi|lokasi|keberadaan|nuju\s*dimana|dimana\s*ayeuna)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? pickUnused([
+          'Abdi mah nuju standby di Jogja wae bari ngajagi grup SRJ 24 jam 😊🛡️',
+          'Posisi aman di Jogja, Kang/Teh! Teras mantau grup supados tetep kondusif 😄📍'
+        ])
+      : pickUnused([
+          'Aku lagi standby di Jogja nih sambil jagain grup SRJ 24 jam 😊🛡️',
+          'Posisi aman di Jogja, siap mantau grup biar tetap nyaman terus 😄📍'
+        ]);
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  // Pertanyaan identitas bot ("kamu siapa", "siapa nih", "bot ya")
+  if (/\b(siapa\s*(kamu|ini|nih|nya|saha)|kamu\s*siapa|saha\s*ieu)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? 'Abdi asisten AI Cyber Security SRJ nu ngabantos ngajagi grup sareng ngabaturan ngobrol dulur-dulur di Jogja 😊🛡️'
+      : 'Aku asisten AI Cyber Security SRJ yang bantu jagain grup dan nemenin ngobrol warga rantau di Jogja 😊🛡️';
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  // Pertanyaan sudah makan / ngapain
+  if (/\b(udah\s*makan|sudah\s*makan|tos\s*tuang|atos\s*tuang)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? 'Abdi mah teu kedah tuang, cukup listrik sareng internet lancar wae 😄 Anjeun tos tuang acan? 😊'
+      : 'Aku nggak perlu makan dong, cukup listrik sama internet lancar aja 😄 Kamu sendiri udah makan belum? 😊';
+    return `${headerTitle}\n\n${reply}`;
+  }
+
   // Pengetahuan fitur bot SRJ
   if (/\b(fitur\s*bot|bisa\s*apa|bisa\s*ngapain|cara\s*pakai|menu\s*bot)\b/i.test(lowerPrompt)) {
     return `${headerTitle}\n\nAku bisa bantu jaga grup dari link judol/scam/stiker 18+, deteksi info loker & warga butuh bantuan, kirim pengumuman otomatis jam 07:00 & 22:00 WIB, plus nemenin ngobrol atau kasih kata-kata kalau di-tag @bot 😊🛡️`;

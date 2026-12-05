@@ -670,7 +670,11 @@ export async function generateGroupChatReplyWithGemini(
 
   const keyPool = getGeminiKeyPool(geminiApiKey, geminiBackupApiKeys);
   const cleanPrompt = (userPrompt || '').trim() || 'Halo';
-  const isAskingQuotes = /(kata[\s-]*kata|quotes?|motivasi|pantun|semangat|bijak|nasihat|galau|bucin|lucu)/i.test(cleanPrompt);
+  const lastBotMsg = recentBotReplies[0] || '';
+  const isFollowUpMore = /^(lagi(\s*dong)?|satu\s*lagi|tambah(\s*lagi)?|deui(\s*atuh)?|next)$/i.test(cleanPrompt);
+  const isAskingQuotes =
+    /(kata[\s-]*kata|quotes?|motivasi|pantun|semangat|bijak|nasihat|galau|bucin|lucu)/i.test(cleanPrompt) ||
+    (isFollowUpMore && (CHAT_QUOTE_POOL.some((q) => lastBotMsg.includes(q.slice(1, 25))) || /kata|quote|motivasi|pantun/i.test(quotedText)));
   const isSundanese = /\b(kumaha|damang|naon|atuh|urang|abdi|kuring|maneh|sadayana|wilujeng|hatur|nuhun|ayeuna|dupi|cik|muhun|teu|henteu|nya|mah|teh|sunda|basa sunda|lembur|baraya|hirup|ulahloba|ulahlali|tong)\b/i.test(cleanPrompt);
   const headerTitle = '🛡️ *CYBER SECURITY SRJ* 🛡️';
 
@@ -853,6 +857,61 @@ ATURAN WAJIB:
 
   if (/\b(kenalan|perkenalan|anggota\s*baru|format\s*kenalan)\b/i.test(lowerPrompt)) {
     return `${headerTitle}\n\nBuat yang baru gabung, silakan kenalan singkat aja pakai format:\n• Nama:\n• Asal Lembur/Kota:\n• Domisili di Jogja:\nSelamat bergabung di keluarga besar SRJ! 🤝😊`;
+  }
+
+  // Hitung cepat matematika sederhana (tanpa eval)
+  const mathMatch = cleanPrompt.match(/(\d+(?:[.,]\d+)?)\s*([+\-*/xX×÷:])\s*(\d+(?:[.,]\d+)?)/);
+  if (mathMatch) {
+    const a = Number(mathMatch[1].replace(/\./g, '').replace(',', '.'));
+    const op = mathMatch[2].toLowerCase();
+    const b = Number(mathMatch[3].replace(/\./g, '').replace(',', '.'));
+    if (!Number.isNaN(a) && !Number.isNaN(b)) {
+      let res: number | null = null;
+      if (op === '+') res = a + b;
+      else if (op === '-') res = a - b;
+      else if (op === '*' || op === 'x' || op === '×') res = a * b;
+      else if ((op === '/' || op === '÷' || op === ':') && b !== 0) res = a / b;
+      if (res !== null) {
+        const formatted = Number.isInteger(res)
+          ? res.toLocaleString('id-ID')
+          : Number(res.toFixed(2)).toLocaleString('id-ID');
+        return `${headerTitle}\n\nHasilnya *${formatted}* ya 😊👍`;
+      }
+    }
+  }
+
+  // Jam, hari, dan tanggal real-time WIB
+  if (/\b(jam\s*berapa|pukul\s*berapa|tabuh\s*sabaraha|tanggal\s*berapa|hari\s*apa|besok\s*hari\s*apa)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? `Ayeuna tabuh *${timeWibShort} WIB* (${nowWib}) 😊🕒`
+      : `Sekarang pukul *${timeWibShort} WIB* (${nowWib}) ya 😊🕒`;
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  // Pengetahuan fitur bot SRJ
+  if (/\b(fitur\s*bot|bisa\s*apa|bisa\s*ngapain|cara\s*pakai|menu\s*bot)\b/i.test(lowerPrompt)) {
+    return `${headerTitle}\n\nAku bisa bantu jaga grup dari link judol/scam/stiker 18+, deteksi info loker & warga butuh bantuan, kirim pengumuman otomatis jam 07:00 & 22:00 WIB, plus nemenin ngobrol atau kasih kata-kata kalau di-tag @bot 😊🛡️`;
+  }
+
+  // Info wisata / jalan-jalan / nongkrong Jogja
+  if (/\b(wisata|healing|liburan|jalan-?jalan|nongkrong|pantai|gunung|malioboro|kaliurang)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? 'Mun di Jogja hoyong niis, tiasa ka Kaliurang, Tebing Breksi, atanapi ka Pantai Gunungkidul. Mun caket kota, Alun-alun Kidul sareng Kotabaru oge raoseun pisan 😊🌿'
+      : 'Kalau mau cari suasana adem di Jogja bisa ke Kaliurang atau Tebing Breksi, kalau suka pantai bisa ke deretan Gunungkidul. Yang dekat kota juga seru ke Kotabaru atau Alun-Alun Kidul 😊🌿';
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  // Info transportasi Jogja
+  if (/\b(stasiun|tugu|lempuyangan|bandara|yia|trans\s*jogja|kereta|krl)\b/i.test(lowerPrompt)) {
+    return `${headerTitle}\n\nUntuk rute Jogja: ke Bandara YIA paling cepat naik KA Bandara dari Stasiun Tugu (~40 menit), kalau arah Solo/Klaten ada KRL dari Tugu & Lempuyangan, atau keliling kota pakai Trans Jogja 🚆😊`;
+  }
+
+  // Info loker / kosan di Jogja
+  if (/\b(loker|lowongan|cari\s*kerja|kos|kost|kontrakan)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? 'Sok tuliskeun wae area Jogja beulah mana sareng perkiraan budget/bidangna di grup, saha terang aya dulur SRJ nu gaduh info pas! Radar Social Care oge otomatis nyatet 🤝✨'
+      : 'Tulis aja sekalian area Jogja mana dan kisaran budget/bidangnya di grup ya, siapa tahu ada saudara SRJ yang punya info pas! Radar Social Care juga otomatis mencatat biar pengurus ikut bantu 🤝✨';
+    return `${headerTitle}\n\n${reply}`;
   }
 
   if (/\b(ngopi|kopi)\b/i.test(lowerPrompt)) {

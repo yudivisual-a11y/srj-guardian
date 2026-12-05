@@ -760,7 +760,40 @@ ATURAN WAJIB:
     }
   }
 
-  // Fallback jika API Gemini sementara limit/offline
+  // Fallback cerdas & natural jika API Gemini sementara limit/offline
+  const pickUnused = (pool: string[]) => {
+    const unused = pool.filter((item) => !recentBotReplies.some((prev) => prev.includes(item.slice(0, 28))));
+    const source = unused.length > 0 ? unused : pool;
+    return source[Math.floor(Math.random() * source.length)];
+  };
+
+  const lowerPrompt = cleanPrompt.toLowerCase();
+  const hasViolationContext = Boolean(recentViolationSummary) ||
+    /dihapus|pelanggaran|waspada|peringatan/i.test(`${quotedText} ${recentGroupHistory.join(' ')}`);
+
+  if (/\b(maaf|maapin|sorry|sori|hapunten|ampun|khilaf|salah|gak\s*sengaja|nggak\s*sengaja|tidak\s*sengaja)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? hasViolationContext
+        ? pickUnused([
+            'Muhun sawios, dihapunten pisan 🙏 Sanes waktos tong diulang deui nya, hayu urang sami-sami jaga kanyamanan grup 😊',
+            'Teu sawios, tos dihapunten 🙏 Nu penting ka payunna langkung ati-ati deui supados grup tetep aman tur nyaman 😊'
+          ])
+        : pickUnused([
+            'Teu sawios pisan, santai wae 😊🤝',
+            'Muhun teu nanaon, santai wae atuh 😄🙏'
+          ])
+      : hasViolationContext
+      ? pickUnused([
+          'Iya dimaafin kok 🙏 Lain kali jangan diulang lagi ya, yuk kita sama-sama jaga kenyamanan grup 😊',
+          'Santai, dimaafin ya 🙏 Ke depannya lebih hati-hati lagi biar grup kita tetap aman dan adem 😊🤝'
+        ])
+      : pickUnused([
+          'Santai aja, nggak apa-apa kok 😊🤝',
+          'Aman bro, santai aja ya 😄🙏'
+        ]);
+    return `${headerTitle}\n\n${reply}`;
+  }
+
   if (isAskingQuotes) {
     const unused = CHAT_QUOTE_POOL.filter(
       (q) => !recentBotReplies.some((prev) => prev.includes(q.slice(1, 35)))
@@ -770,8 +803,77 @@ ATURAN WAJIB:
     return `${headerTitle}\n\n${picked}`;
   }
 
-  if (isSundanese) {
-    return `${headerTitle}\n\nMuhun siap, aya nu tiasa dibantos ngeunaan "${cleanPrompt.slice(0, 70)}"? Sok mangga ngobrol wae di dieu!`;
+  if (/\b(makasih|terima\s*kasih|hatur\s*nuhun|nuhun|thanks|tq)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? pickUnused(['Sawangsulna, sami-sami 😊🤝', 'Muhun sami-sami, mugi lancar sadayana 😄✨'])
+      : pickUnused(['Sama-sama, senang bisa bantu 😊🤝', 'Siap, sama-sama ya! Semoga lancar hari ini 😄✨']);
+    return `${headerTitle}\n\n${reply}`;
   }
-  return `${headerTitle}\n\nSiap, ada yang bisa dibantu soal "${cleanPrompt.slice(0, 70)}"? Langsung tanya aja ya!`;
+
+  if (/\b(laper|lapar|makan|sarapan|ngopi|kopi|kuliner|warung|haus|angkringan|tuang)\b/i.test(lowerPrompt)) {
+    const mealHint =
+      hourWib < 11
+        ? 'sarapan hangat biar bertenaga'
+        : hourWib < 15
+        ? 'makan siang yang enak biar balik fokus lagi'
+        : hourWib < 18
+        ? 'ngemil sore atau ngopi santai'
+        : 'makan malam atau wedangan hangat';
+    const reply = isSundanese
+      ? pickUnused([
+          `Wah pas pisan ieu waktuna ${hourWib < 11 ? 'sasarap' : hourWib < 15 ? 'tuang siang' : 'ngopi santai'} 😋 Tong telat tuang meh awak tetep jagjag di Jogja 💪`,
+          `Hayu atuh buru-buru milarian nu haneut-haneut, ulah dugi ka salatri di rantauan 😅🍲`
+        ])
+      : pickUnused([
+          `Gas cari ${mealHint} dulu aja biar nggak lemas 😄🍲`,
+          `Setuju banget, isi tenaga dulu biar aktivitas hari ini makin lancar! 😋☕`
+        ]);
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  if (/\b(capek|cape|lelah|kerja|kuliah|tugas|skripsi|kangen|lembur|hujan|panas|pusing|lieur)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? pickUnused([
+          'Sabar nya, reureuh heula sakedap mun awak tos karasa cape 🤗 Mugi sagala urusan di Jogja dilancarkeun 💪✨',
+          'Sumanget terus! Capena ayeuna mugia janten berkah jeung kabungah keur kulawarga di lembur 😢🤗'
+        ])
+      : pickUnused([
+          'Semangat ya! Istirahat sebentar dulu kalau badan mulai capek, jangan dipaksa terus 🤗💪',
+          'Pelan-pelan aja, yang penting jalan terus. Semoga capeknya hari ini berbuah hasil manis ya 😊✨'
+        ]);
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  if (/\b(halo|hai|hello|assalamualaikum|sampurasun|kumaha|damang|apa\s*kabar|lagi\s*apa|nuju\s*naon|pagi|siang|sore|malam|ping|tes|hadir|sepi|rame)\b/i.test(lowerPrompt)) {
+    const sapa =
+      hourWib < 11 ? 'pagi' : hourWib < 15 ? 'siang' : hourWib < 18 ? 'sore' : 'malam';
+    const reply = isSundanese
+      ? pickUnused([
+          `Alhamdulillah daramang 😊 Wilujeng ${sapa === 'pagi' ? 'enjing' : sapa === 'siang' ? 'siang' : sapa === 'sore' ? 'sonten' : 'wengi'}, kumaha kabarna ayeuna di Jogja? 😄`,
+          `Hadir teras ieu mah 😄 Nuju santai wae bari mantau grup meh tetep aman tur rame 🤝✨`
+        ])
+      : pickUnused([
+          `Halo, selamat ${sapa}! 😊 Kabar baik di sini, gimana aktivitasnya hari ini? 😄`,
+          `Hadir terus dong! Lagi santai aja nih sambil jagain grup biar tetap kondusif 🤝✨`,
+          `Selamat ${sapa}! Yuk ngobrol santai aja, mumpung pada ngumpul nih di grup 😊`
+        ]);
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  if (isSundanese) {
+    const reply = pickUnused([
+      'Muhun leres pisan eta teh 😄 Kumaha deui caritana di Jogja ayeuna? 😊',
+      'Wah rame oge obrolanna yeuh 😅 Sok teruskeun atuh ngobrolna meh grup makin akrab 🤝✨',
+      'Siap, kahartos pisan! Mugi lancar teras sagala urusanna dinten ieu nya 😊💪'
+    ]);
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  const generalIndoReply = pickUnused([
+    'Iya bener juga sih, setuju banget sama obrolannya 😄 Gimana kelanjutannya tuh? 😊',
+    'Wih seru juga bahasannya 😅 Lanjutin aja ngobrolnya biar grup makin akrab 🤝✨',
+    'Mantap, semoga lancar terus aktivitasnya hari ini ya! 😊💪',
+    'Haha bisa aja nih! Yang penting tetap jaga kekompakan di grup ya 😄🙏'
+  ]);
+  return `${headerTitle}\n\n${generalIndoReply}`;
 }

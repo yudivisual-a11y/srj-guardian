@@ -806,8 +806,41 @@ ATURAN WAJIB:
   };
 
   const lowerPrompt = cleanPrompt.toLowerCase();
+  const combinedViolationCtx = `${quotedText} ${recentViolationSummary} ${recentGroupHistory.join(' ')}`;
   const hasViolationContext = Boolean(recentViolationSummary) ||
-    /dihapus|pelanggaran|waspada|peringatan/i.test(`${quotedText} ${recentGroupHistory.join(' ')}`);
+    /dihapus|pelanggaran|waspada|peringatan/i.test(combinedViolationCtx);
+
+  // Tanya alasan penghapusan / teguran ("kenapa di hapus", "kok dihapus", "salahnya apa", "naha dihapus")
+  if (
+    hasViolationContext &&
+    /\b(kenapa|kok|naha|kunaon|mengapa|alasan|salahnya|salah\s*apa|melanggar\s*apa)\b/i.test(lowerPrompt)
+  ) {
+    let reason = isSundanese
+      ? 'ngalanggar aturan grup'
+      : 'terdeteksi melanggar aturan grup';
+    if (/kata\s*kasar|hinaan|makian|insult|tata\s*krama/i.test(combinedViolationCtx)) {
+      reason = isSundanese
+        ? 'aya cariosan kasar/makian anu teu pantes'
+        : 'terdeteksi kata kasar, makian, atau ucapan yang tidak pantas';
+    } else if (/judol|judi|slot|togel/i.test(combinedViolationCtx)) {
+      reason = isSundanese
+        ? 'aya indikasi tautan atanapi ajakan judi online'
+        : 'terdeteksi tautan atau ajakan judi online';
+    } else if (/18\+|vulgar|stiker|inappropriate_media|porn/i.test(combinedViolationCtx)) {
+      reason = isSundanese
+        ? 'aya kontén atanapi stiker 18+/vulgar'
+        : 'terdeteksi media atau stiker 18+/vulgar';
+    } else if (/phishing|malware|scam|penipuan|suspicious/i.test(combinedViolationCtx)) {
+      reason = isSundanese
+        ? 'aya tautan atanapi indikasi penipuan anu bahaya'
+        : 'terdeteksi tautan mencurigakan atau indikasi penipuan';
+    }
+
+    const reply = isSundanese
+      ? `Pesen tadi otomatis dihapus ku sabab ${reason} 🙏 Hayu urang sami-sami jaga tutur carios sareng kanyamanan grup 😊`
+      : `Pesan tadi otomatis terhapus karena ${reason} 🙏 Yuk kita sama-sama jaga tutur kata dan kenyamanan grup ya 😊`;
+    return `${headerTitle}\n\n${reply}`;
+  }
 
   if (/\b(maaf|maapin|sorry|sori|hapunten|ampun|khilaf|salah|gak\s*sengaja|nggak\s*sengaja|tidak\s*sengaja)\b/i.test(lowerPrompt)) {
     const reply = isSundanese
@@ -978,13 +1011,22 @@ ATURAN WAJIB:
     return `${headerTitle}\n\n${reply}`;
   }
 
+  const isQuestion = /\?|\b(kenapa|mengapa|kunaon|naha|apakah|gimana|bagaimana|kumaha|siapa|saha|kapan|iraha|dimana|di\s*mana|berapa|sabaraha|kok)\b/i.test(lowerPrompt);
+
   if (isSundanese) {
+    if (isQuestion) {
+      return `${headerTitle}\n\nPunten, maksadna kumaha nya? Sok jelaskeun sakedik deui supados tiasa dijawab langkung pas 😅🙏`;
+    }
     const reply = pickUnused([
       'Muhun leres pisan eta teh 😄 Kumaha deui caritana di Jogja ayeuna? 😊',
       'Wah rame oge obrolanna yeuh 😅 Sok teruskeun atuh ngobrolna meh grup makin akrab 🤝✨',
       'Siap, kahartos pisan! Mugi lancar teras sagala urusanna dinten ieu nya 😊💪'
     ]);
     return `${headerTitle}\n\n${reply}`;
+  }
+
+  if (isQuestion) {
+    return `${headerTitle}\n\nMaksudnya gimana nih? Coba jelasin sedikit lagi detailnya biar aku bisa jawab yang nyambung 😅🙏`;
   }
 
   const generalIndoReply = pickUnused([

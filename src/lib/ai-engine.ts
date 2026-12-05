@@ -100,11 +100,21 @@ Keluarkan respon HANYA dalam format JSON valid:
 }
 `;
 
+function getGeminiKeyPool(primaryKey?: string, backupKeysRaw?: string): string[] {
+  const combined = [primaryKey || '', backupKeysRaw || '', process.env.GEMINI_API_KEY || '']
+    .join('\n')
+    .split(/[\s,;]+/)
+    .map((k) => k.trim())
+    .filter((k) => k.length > 10);
+  return Array.from(new Set(combined));
+}
+
 export async function analyzeContentWithGemini(
   content: string, 
   mediaBase64?: string, 
   mimeType?: string,
-  geminiApiKey?: string
+  geminiApiKey?: string,
+  geminiBackupApiKeys?: string
 ): Promise<AIAnalysisResult> {
   const lower = (content || '').toLowerCase();
 
@@ -133,9 +143,22 @@ export async function analyzeContentWithGemini(
     };
   }
 
-  const apiKey = geminiApiKey || process.env.GEMINI_API_KEY;
+  // Pengecualian Hemat Kuota: Pesan teks santai pendek tanpa URL, tanpa media, & tanpa kata pemicu risiko/social-care
+  // Langsung diloloskan secara lokal agar kuota Gemini diprioritaskan untuk chat @bot & ancaman nyata.
+  const hasAnyLinkOrDomain = /https?:\/\/|www\.|\.(?:com|id|net|org|xyz|top|vip|site|online|club|apk|me|ly|co)\b/i.test(lower);
+  const hasRiskOrSocialSignal = /(judi|slot|gacor|togel|rtp|maxwin|depo|withdraw|\bwd\b|saldo|transfer|rekening|pinjam|utang|dana|ovo|gopay|shopee|scam|phishing|nipu|tipu|anjing|babi|bagong|monyet|kunyuk|bangsat|bajingan|kontol|memek|pantek|tolol|goblok|dugem|miras|ciu|arak|alkohol|mabuk|mabok|open\s*bo|bokep|porno|bugil|vcs|purel|\blc\b|butuh|tolong|bantu|sakit|kos|kost|kontrak|loker|lowongan|kerja|darurat|musibah|kecelakaan|dirawat|\brs\b|rumah\s*sakit|pamer|flexing|kaya|milyar|miliar|mobil\s*mewah|rolex)/i.test(lower);
+  if (!mediaBase64 && content.trim().length > 0 && content.trim().length <= 220 && !hasAnyLinkOrDomain && !hasRiskOrSocialSignal) {
+    return {
+      isSecurityThreat: false,
+      isRuleViolation: false,
+      isSocialCareNeeded: false,
+      rawExplanation: 'Pesan santai aman (disaring lokal untuk menghemat kuota Gemini AI).'
+    };
+  }
 
-  if (apiKey && apiKey.trim().length > 10) {
+  const keyPool = getGeminiKeyPool(geminiApiKey, geminiBackupApiKeys);
+
+  if (keyPool.length > 0) {
     try {
       const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
         { text: `${SRJ_SYSTEM_PROMPT}\n\nPESAN YANG HARUS DIANALISIS:\n"${content}"` }
@@ -150,36 +173,39 @@ export async function analyzeContentWithGemini(
         });
       }
 
-      // Model candidates with fallback (prioritize active gemini-3.5-flash-lite)
+      // Model candidates with fallback + multi-key auto-rotation on 429/403
       const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
       let candidateText = '';
 
-      for (const model of candidateModels) {
-        try {
-          const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: AbortSignal.timeout(3500),
-              body: JSON.stringify({
-                contents: [{ parts }],
-                generationConfig: {
-                  responseMimeType: 'application/json',
-                  temperature: 0.1
-                }
-              })
-            }
-          );
+      for (const activeKey of keyPool) {
+        for (const model of candidateModels) {
+          try {
+            const response = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${activeKey}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: AbortSignal.timeout(3500),
+                body: JSON.stringify({
+                  contents: [{ parts }],
+                  generationConfig: {
+                    responseMimeType: 'application/json',
+                    temperature: 0.1
+                  }
+                })
+              }
+            );
 
-          if (response.ok) {
-            const data = await response.json();
-            candidateText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-            if (candidateText) break;
+            if (response.ok) {
+              const data = await response.json();
+              candidateText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+              if (candidateText) break;
+            }
+          } catch (e) {
+            // Continue to next candidate
           }
-        } catch (e) {
-          // Continue to next candidate
         }
+        if (candidateText) break;
       }
 
       if (candidateText) {
@@ -403,6 +429,7 @@ export interface AnnouncementGenerationParams {
   triggerType: 'SCHEDULED' | 'MILESTONE' | 'MORNING';
   milestoneStep?: number;
   geminiApiKey?: string;
+  geminiBackupApiKeys?: string;
   recentMessages?: string[];
 }
 
@@ -448,8 +475,8 @@ const FALLBACK_MOTIVATIONS: string[] = [
 export async function generateAnnouncementMotivationWithGemini(
   params: AnnouncementGenerationParams
 ): Promise<string> {
-  const { groupName, memberCount, triggerType, geminiApiKey, recentMessages = [] } = params;
-  const apiKey = geminiApiKey || process.env.GEMINI_API_KEY;
+  const { groupName, memberCount, triggerType, geminiApiKey, geminiBackupApiKeys, recentMessages = [] } = params;
+  const keyPool = getGeminiKeyPool(geminiApiKey, geminiBackupApiKeys);
 
   const nowWib = new Intl.DateTimeFormat('id-ID', {
     dateStyle: 'full',
@@ -502,7 +529,7 @@ export async function generateAnnouncementMotivationWithGemini(
 
   let motivationBody = '';
 
-  if (apiKey && apiKey.trim().length > 10) {
+  if (keyPool.length > 0) {
     try {
       const prompt = `Kamu adalah moderator & penjaga kehangatan komunitas perantau "Paguyuban Sunda Rantau Jogja (SRJ)".
 Tulis pesan motivasi singkat dalam BAHASA INDONESIA yang hangat, tulus, menyentuh hati, membumi, dan UNIK untuk dikirim ke grup WhatsApp "${groupName}".
@@ -521,39 +548,41 @@ Aturan penulisan WAJIB:
 5. Panjang maksimal 2-3 paragraf pendek agar nyaman dibaca di WhatsApp. Keluarkan HANYA teks pesannya saja (tanpa header judul besar di atas, tanpa footer @semua, tanpa markdown JSON).`;
 
       const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
-      for (const model of candidateModels) {
-        try {
-          const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: AbortSignal.timeout(22000),
-              body: JSON.stringify({
-                contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                generationConfig: {
-                  temperature: 0.95,
-                  maxOutputTokens: 500
-                }
-              })
-            }
-          );
-
-          if (response.ok) {
-            const data = await response.json();
-            const textOut = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-            if (textOut && textOut.length > 40) {
-              // Pastikan tidak ada label lama 'Pesan Penguat Hari Ini'
-              motivationBody = textOut.replace(/Pesan Penguat Hari Ini/gi, 'Pesan Hari Ini');
-              if (!/Pesan Hari Ini/i.test(motivationBody)) {
-                motivationBody = `💬 *Pesan Hari Ini*:\n${motivationBody}`;
+      for (const activeKey of keyPool) {
+        for (const model of candidateModels) {
+          try {
+            const response = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${activeKey}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: AbortSignal.timeout(22000),
+                body: JSON.stringify({
+                  contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                  generationConfig: {
+                    temperature: 0.95,
+                    maxOutputTokens: 500
+                  }
+                })
               }
-              break;
+            );
+
+            if (response.ok) {
+              const data = await response.json();
+              const textOut = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+              if (textOut && textOut.length > 40) {
+                motivationBody = textOut.replace(/Pesan Penguat Hari Ini/gi, 'Pesan Hari Ini');
+                if (!/Pesan Hari Ini/i.test(motivationBody)) {
+                  motivationBody = `💬 *Pesan Hari Ini*:\n${motivationBody}`;
+                }
+                break;
+              }
             }
+          } catch {
+            // Try next fallback model
           }
-        } catch {
-          // Try next fallback model
         }
+        if (motivationBody) break;
       }
     } catch (err) {
       console.error('[AI-ANNOUNCE] Gemini API exception:', err);
@@ -601,6 +630,7 @@ export interface GroupChatReplyParams {
   userPrompt: string;
   botName?: string;
   geminiApiKey?: string;
+  geminiBackupApiKeys?: string;
   recentBotReplies?: string[];
   quotedText?: string;
   recentGroupHistory?: string[];
@@ -631,13 +661,14 @@ export async function generateGroupChatReplyWithGemini(
     userPrompt,
     botName = 'Teh Rini (AI SRJ)',
     geminiApiKey,
+    geminiBackupApiKeys,
     recentBotReplies = [],
     quotedText = '',
     recentGroupHistory = [],
     recentViolationSummary = ''
   } = params;
 
-  const apiKey = geminiApiKey || process.env.GEMINI_API_KEY;
+  const keyPool = getGeminiKeyPool(geminiApiKey, geminiBackupApiKeys);
   const cleanPrompt = (userPrompt || '').trim() || 'Halo';
   const isAskingQuotes = /(kata[\s-]*kata|quotes?|motivasi|pantun|semangat|bijak|nasihat|galau|bucin|lucu)/i.test(cleanPrompt);
   const isSundanese = /\b(kumaha|damang|naon|atuh|urang|abdi|kuring|maneh|sadayana|wilujeng|hatur|nuhun|ayeuna|dupi|cik|muhun|teu|henteu|nya|mah|teh|sunda|basa sunda|lembur|baraya|hirup|ulahloba|ulahlali|tong)\b/i.test(cleanPrompt);
@@ -697,7 +728,7 @@ export async function generateGroupChatReplyWithGemini(
     ? `CATATAN PELANGGARAN TERBARU DI GRUP (15 menit terakhir):\n${recentViolationSummary}\n`
     : '';
 
-  if (apiKey && apiKey.trim().length > 10) {
+  if (keyPool.length > 0) {
     try {
       const prompt = `Kamu adalah teman ngobrol yang cerdas, hangat, nyambung, dan membumi di grup WhatsApp "${groupName}" (komunitas perantau Sunda di Yogyakarta).
 WAKTU SAAT INI (WIB / Jogja): Tepat pukul ${timeWibShort} WIB (${nowWib}, ${timeOfDayLabel}).
@@ -726,34 +757,36 @@ ATURAN WAJIB:
 8. Keluarkan HANYA teks isi chat balasan.`;
 
       const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
-      for (const model of candidateModels) {
-        try {
-          const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: AbortSignal.timeout(18000),
-              body: JSON.stringify({
-                contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                generationConfig: {
-                  temperature: isAskingQuotes ? 0.98 : 0.82,
-                  maxOutputTokens: 600
-                }
-              })
-            }
-          );
+      for (const activeKey of keyPool) {
+        for (const model of candidateModels) {
+          try {
+            const response = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${activeKey}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: AbortSignal.timeout(18000),
+                body: JSON.stringify({
+                  contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                  generationConfig: {
+                    temperature: isAskingQuotes ? 0.98 : 0.82,
+                    maxOutputTokens: 600
+                  }
+                })
+              }
+            );
 
-          if (response.ok) {
-            const data = await response.json();
-            let textOut = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-            if (textOut && textOut.length > 5) {
-              textOut = textOut.replace(/^🛡️?\s*\*?CYBER\s+SECURITY\s+SRJ\*?\s*🛡️?\s*/i, '').trim();
-              return `${headerTitle}\n\n${textOut}`;
+            if (response.ok) {
+              const data = await response.json();
+              let textOut = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+              if (textOut && textOut.length > 5) {
+                textOut = textOut.replace(/^🛡️?\s*\*?CYBER\s+SECURITY\s+SRJ\*?\s*🛡️?\s*/i, '').trim();
+                return `${headerTitle}\n\n${textOut}`;
+              }
             }
+          } catch {
+            // Try next fallback model
           }
-        } catch {
-          // Try next fallback model
         }
       }
     } catch (err) {
@@ -809,6 +842,17 @@ ATURAN WAJIB:
       ? pickUnused(['Sawangsulna, sami-sami 😊🤝', 'Muhun sami-sami, mugi lancar sadayana 😄✨'])
       : pickUnused(['Sama-sama, senang bisa bantu 😊🤝', 'Siap, sama-sama ya! Semoga lancar hari ini 😄✨']);
     return `${headerTitle}\n\n${reply}`;
+  }
+
+  if (/\b(aturan|peraturan|rules|tata\s*tertib|larangan)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? 'Aturan utama grup SRJ: jaga silaturahmi, ulah nyarios kasar/SARA, ulah flexing atawa spam, sarta dilarang keras judol, penipuan, miras/dugem, jeung stiker/foto 18+ 🙏😊'
+      : 'Aturan utama grup SRJ: utamakan silaturahmi & saling bantu, jaga tutur kata, hindari flexing/spam, dan dilarang keras judi online, penipuan, miras/dugem, serta konten/stiker 18+ 🙏😊';
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  if (/\b(kenalan|perkenalan|anggota\s*baru|format\s*kenalan)\b/i.test(lowerPrompt)) {
+    return `${headerTitle}\n\nBuat yang baru gabung, silakan kenalan singkat aja pakai format:\n• Nama:\n• Asal Lembur/Kota:\n• Domisili di Jogja:\nSelamat bergabung di keluarga besar SRJ! 🤝😊`;
   }
 
   if (/\b(ngopi|kopi)\b/i.test(lowerPrompt)) {

@@ -59,7 +59,8 @@ export async function processIncomingMessage(params: IngestMessageParams): Promi
     params.text,
     params.mediaBase64,
     params.mediaMimeType,
-    settings.geminiApiKey
+    settings.geminiApiKey,
+    settings.geminiBackupApiKeys
   );
 
   let actionTaken: 'NONE' | 'REPORTED_ADMIN' | 'MESSAGE_DELETED' = 'NONE';

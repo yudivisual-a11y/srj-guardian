@@ -143,6 +143,7 @@ export interface UrlScanResult {
 export interface SystemSettings {
   aiSensitivity: 'low' | 'balanced' | 'strict';
   geminiApiKey: string;
+  geminiBackupApiKeys?: string;
   safeBrowsingApiKey: string;
   primaryAdminPhone: string;
   autoDeleteDangerous: boolean;

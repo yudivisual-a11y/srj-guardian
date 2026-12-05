@@ -24,6 +24,7 @@ export async function POST(req: Request) {
       memberCount: Number(memberCount) || 0,
       triggerType: normalizedTrigger,
       geminiApiKey: settings?.geminiApiKey,
+      geminiBackupApiKeys: settings?.geminiBackupApiKeys,
       recentMessages
     });
 

@@ -55,6 +55,7 @@ export async function POST(req: Request) {
       userPrompt,
       botName: chatBuddy?.name || 'Teh Rini',
       geminiApiKey: settings?.geminiApiKey,
+      geminiBackupApiKeys: settings?.geminiBackupApiKeys,
       recentBotReplies,
       quotedText,
       recentGroupHistory: Array.isArray(recentGroupHistory) ? recentGroupHistory : [],

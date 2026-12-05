@@ -20,6 +20,7 @@ export default function SettingsPage() {
   const [settings, setSettings] = useState<SystemSettings>({
     aiSensitivity: 'balanced',
     geminiApiKey: '',
+    geminiBackupApiKeys: '',
     safeBrowsingApiKey: '',
     primaryAdminPhone: '+6281223344550',
     autoDeleteDangerous: true,
@@ -45,6 +46,7 @@ export default function SettingsPage() {
             ...json.data,
             // Keep empty if masked for security unless modified
             geminiApiKey: json.data.geminiApiKey || '',
+            geminiBackupApiKeys: json.data.geminiBackupApiKeys || '',
             safeBrowsingApiKey: json.data.safeBrowsingApiKey || '',
           }));
         }
@@ -131,7 +133,23 @@ export default function SettingsPage() {
               </button>
             </div>
             <p className="text-[11px] text-charcoal-500 mt-1">
-              Digunakan untuk analisis konteks pesan bahasa Sunda & Indonesia, klasifikasi flexing objektif, serta frame extraction media.
+              Digunakan untuk analisis konteks pesan bahasa Sunda &amp; Indonesia, chat @bot, pengumuman otomatis, serta scan media.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-charcoal-300 font-semibold mb-1">
+              Cadangan Multi-Key Google Gemini (Auto-Rotate Saat Limit, Opsional):
+            </label>
+            <textarea
+              rows={2}
+              placeholder="AIzaSyKeyCadangan1, AIzaSyKeyCadangan2 (pisahkan dengan koma atau baris baru)"
+              value={settings.geminiBackupApiKeys || ''}
+              onChange={(e) => setSettings({ ...settings, geminiBackupApiKeys: e.target.value })}
+              className="w-full px-3 py-2 rounded-xl bg-charcoal-900 border border-charcoal-750 text-white font-mono text-xs focus:outline-none focus:border-srjgreen-500"
+            />
+            <p className="text-[11px] text-charcoal-500 mt-1">
+              Jika key utama menyentuh batas kuota harian (500/hari), bot otomatis beralih ke key cadangan secara bergantian.
             </p>
           </div>
 

@@ -23,6 +23,7 @@ export async function POST(req: Request) {
 
     if (body.aiSensitivity) updatePayload.aiSensitivity = body.aiSensitivity;
     if (body.geminiApiKey !== undefined) updatePayload.geminiApiKey = body.geminiApiKey;
+    if (body.geminiBackupApiKeys !== undefined) updatePayload.geminiBackupApiKeys = body.geminiBackupApiKeys;
     if (body.safeBrowsingApiKey !== undefined) updatePayload.safeBrowsingApiKey = body.safeBrowsingApiKey;
     if (body.primaryAdminPhone !== undefined) updatePayload.primaryAdminPhone = body.primaryAdminPhone;
     if (body.autoDeleteDangerous !== undefined) updatePayload.autoDeleteDangerous = Boolean(body.autoDeleteDangerous);

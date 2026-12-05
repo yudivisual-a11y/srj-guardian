@@ -672,7 +672,7 @@ export async function generateGroupChatReplyWithGemini(
 
   const EVERYDAY_ANGLES = [
     'perjalanan jauh naik kereta atau motor di tanah rantau yang penuh pelajaran hidup',
-    'nikmatnya segelas teh manis atau kopi di angkringan Jogja',
+    'keseruan kerja bareng, usaha, atau belajar hal baru di perantauan',
     'kesabaran petani menanam benih: hasil besar selalu dimulai dari langkah kecil yang tekun',
     'hujan dan panas yang silih berganti: sesulit apa pun hari ini, pasti ada jalan keluar',
     'rindu masakan ibu di rumah yang jadi pengingat kenapa kita berjuang di Yogyakarta',
@@ -716,7 +716,8 @@ ATURAN WAJIB:
 4. DILARANG KERAS MEMAKAI ISTILAH TEKNOLOGI & KOMPUTER:
    - JANGAN PERNAH memakai istilah IT/komputer seperti: "sistem", "server", "file", "folder", "backup", "recovery", "bug", "error", "debugging", "deploy", "update", "wifi", "sinyal", "jaringan", "coding", "restart", "database", "virus".
 5. GAYA CHAT CERDAS & NYAMBUNG:
-   - Balas LANGSUNG seperti teman manusia ngobrol santai di WhatsApp, tanpa basa-basi kaku ("Siap dilaksanakan...", "Berikut kata-kata spesial...", dll).
+   - Balas LANGSUNG sesuai topik percakapan yang sedang dibahas seperti teman manusia ngobrol santai di WhatsApp, tanpa basa-basi kaku ("Siap dilaksanakan...", "Berikut kata-kata spesial...", dll).
+   - JANGAN membahas atau mengajak "kopi/ngopi" atau "angkringan" kecuali anggota sendiri yang menyebut kopi/angkringan duluan!
    - ${isAskingQuotes
      ? `Karena anggota minta kata-kata/motivasi, buatkan 1 rangkaian kata-kata yang SEGAR, menyentuh atau jenaka, dan UNIK menggunakan perumpamaan kehidupan nyata sehari-hari (sudut pandang: ${chosenAngle}).`
      : 'INI OBROLAN / PERTANYAAN BIASA (BUKAN MINTA KATA-KATA): JANGAN pakai perumpamaan, kiasan puitis, atau kata-kata mutiara! Jawab to the point, santai, cerdas, logis, dan nyambung sesuai alur chat (1-3 kalimat saja).'}
@@ -810,24 +811,38 @@ ATURAN WAJIB:
     return `${headerTitle}\n\n${reply}`;
   }
 
-  if (/\b(laper|lapar|makan|sarapan|ngopi|kopi|kuliner|warung|haus|angkringan|tuang)\b/i.test(lowerPrompt)) {
+  if (/\b(ngopi|kopi)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? pickUnused(['Wah mantap eta ngopi heula meh cenghar 😄☕', 'Sok atuh ngopi santai heula bari ngobrol di grup 😊☕'])
+      : pickUnused(['Mantap, nikmatin kopinya biar makin fokus hari ini 😄☕', 'Asik tuh ngopi santai dulu, lanjut lagi obrolannya 😊☕']);
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  if (/\b(laper|lapar|makan|sarapan|kuliner|warung|haus|tuang)\b/i.test(lowerPrompt)) {
     const mealHint =
       hourWib < 11
         ? 'sarapan hangat biar bertenaga'
         : hourWib < 15
         ? 'makan siang yang enak biar balik fokus lagi'
         : hourWib < 18
-        ? 'ngemil sore atau ngopi santai'
-        : 'makan malam atau wedangan hangat';
+        ? 'makan sore atau cemilan dulu'
+        : 'makan malam biar nggak masuk angin';
     const reply = isSundanese
       ? pickUnused([
-          `Wah pas pisan ieu waktuna ${hourWib < 11 ? 'sasarap' : hourWib < 15 ? 'tuang siang' : 'ngopi santai'} 😋 Tong telat tuang meh awak tetep jagjag di Jogja 💪`,
-          `Hayu atuh buru-buru milarian nu haneut-haneut, ulah dugi ka salatri di rantauan 😅🍲`
+          `Wah pas pisan ieu waktuna ${hourWib < 11 ? 'sasarap' : hourWib < 15 ? 'tuang siang' : 'tuang'} 😋 Tong telat tuang meh awak tetep jagjag 💪`,
+          `Hayu atuh buru-buru milarian tuangeun, ulah dugi ka salatri di rantauan 😅🍲`
         ])
       : pickUnused([
           `Gas cari ${mealHint} dulu aja biar nggak lemas 😄🍲`,
-          `Setuju banget, isi tenaga dulu biar aktivitas hari ini makin lancar! 😋☕`
+          `Setuju banget, isi tenaga dulu biar aktivitas hari ini makin lancar! 😋🍲`
         ]);
+    return `${headerTitle}\n\n${reply}`;
+  }
+
+  if (/\b(wkwk+|haha+|hehe+|ngakak|lucu|kocak|gokil|anjir+|njir+)\b/i.test(lowerPrompt)) {
+    const reply = isSundanese
+      ? pickUnused(['Hahaha aya-aya wae ah 😂😄', 'Wkwk bener pisan eta mah, matak seuri sorangan 😅😂'])
+      : pickUnused(['Hahaha ada-ada aja nih 😂😄', 'Wkwk kocak juga ya, bikin suasana grup jadi cair 😅😂']);
     return `${headerTitle}\n\n${reply}`;
   }
 

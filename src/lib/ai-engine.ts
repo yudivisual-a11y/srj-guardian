@@ -1026,6 +1026,10 @@ ATURAN WAJIB:
   }
 
   if (isQuestion) {
+    if (quotedText && !hasViolationContext) {
+      const shortQuote = quotedText.replace(/\s+/g, ' ').trim().slice(0, 70);
+      return `${headerTitle}\n\nSoal pesan _"${shortQuote}"_ ya? Sekarang otak AI utama lagi kena batas kuota harian sementara, jadi aku belum bisa analisis detailnya 😅 Coba tambah API key cadangan di /settings atau tunggu kuota reset ya 🙏`;
+    }
     return `${headerTitle}\n\nMaksudnya gimana nih? Coba jelasin sedikit lagi detailnya biar aku bisa jawab yang nyambung 😅🙏`;
   }
 
